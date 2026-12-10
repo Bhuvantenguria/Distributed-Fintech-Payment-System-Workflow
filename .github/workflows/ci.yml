@@ -1,0 +1,894 @@
+name: Fintech Pipeline
+
+run-name: "${{ github.ref_name }} · ${{ github.event_name }} · ${{ github.sha }}"
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+
+  pull_request:
+    branches:
+      - main
+      - develop
+
+permissions:
+  contents: read
+  checks: write
+  packages: write
+
+concurrency:
+  group: fintech-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_PREFIX: ghcr.io/bhuvantenguria/distributed-fintech
+
+jobs:
+
+  # =========================================================
+  # Detect affected services
+  # =========================================================
+
+  changes:
+    name: Detect Changes
+    runs-on: ubuntu-latest
+
+    outputs:
+      api_gateway: ${{ steps.detect.outputs.api_gateway }}
+      identity: ${{ steps.detect.outputs.identity }}
+      payment: ${{ steps.detect.outputs.payment }}
+      ledger: ${{ steps.detect.outputs.ledger }}
+      notification: ${{ steps.detect.outputs.notification }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Detect affected services
+        id: detect
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          API_GATEWAY=false
+          IDENTITY=false
+          PAYMENT=false
+          LEDGER=false
+          NOTIFICATION=false
+
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+          else
+            BASE="${{ github.event.before }}"
+          fi
+
+          HEAD="${{ github.sha }}"
+
+          if [[ -z "$BASE" || "$BASE" =~ ^0+$ ]]; then
+            echo "No valid base commit. Running all services."
+
+            API_GATEWAY=true
+            IDENTITY=true
+            PAYMENT=true
+            LEDGER=true
+            NOTIFICATION=true
+          else
+            CHANGED_FILES="$(git diff --name-only "$BASE" "$HEAD")"
+
+            echo "Changed files:"
+            echo "$CHANGED_FILES"
+
+            # Shared files can affect the complete application.
+            if echo "$CHANGED_FILES" | grep -Eq \
+              '^(\.github/workflows/ci\.yml|\.trivyignore|docker-compose\.yml|docker/|infrastructure/)'; then
+
+              echo "Shared configuration changed."
+
+              API_GATEWAY=true
+              IDENTITY=true
+              PAYMENT=true
+              LEDGER=true
+              NOTIFICATION=true
+            else
+
+              if echo "$CHANGED_FILES" | grep -q '^api-gateway/'; then
+                API_GATEWAY=true
+              fi
+
+              if echo "$CHANGED_FILES" | grep -q '^identity-service/'; then
+                IDENTITY=true
+              fi
+
+              if echo "$CHANGED_FILES" | grep -q '^payment-service/'; then
+                PAYMENT=true
+              fi
+
+              if echo "$CHANGED_FILES" | grep -q '^ledger-service/'; then
+                LEDGER=true
+              fi
+
+              if echo "$CHANGED_FILES" | grep -q '^notification-service/'; then
+                NOTIFICATION=true
+              fi
+            fi
+          fi
+
+          echo "api_gateway=$API_GATEWAY" >> "$GITHUB_OUTPUT"
+          echo "identity=$IDENTITY" >> "$GITHUB_OUTPUT"
+          echo "payment=$PAYMENT" >> "$GITHUB_OUTPUT"
+          echo "ledger=$LEDGER" >> "$GITHUB_OUTPUT"
+          echo "notification=$NOTIFICATION" >> "$GITHUB_OUTPUT"
+
+          echo ""
+          echo "API Gateway:   $API_GATEWAY"
+          echo "Identity:      $IDENTITY"
+          echo "Payment:       $PAYMENT"
+          echo "Ledger:        $LEDGER"
+          echo "Notification:  $NOTIFICATION"
+
+
+  # =========================================================
+  # API Gateway
+  # =========================================================
+
+  api-gateway:
+    name: API Gateway
+    needs: changes
+
+    if: needs.changes.outputs.api_gateway == 'true'
+
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: api-gateway
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Enable Gradle wrapper
+        run: chmod +x gradlew
+
+      - name: Start Redis
+        working-directory: .
+        run: |
+          docker compose up -d redis
+
+          for i in {1..30}; do
+            if docker exec fintech-redis redis-cli ping | grep -q PONG; then
+              echo "Redis ready"
+              exit 0
+            fi
+
+            sleep 2
+          done
+
+          exit 1
+
+      - name: Test and Build
+        run: ./gradlew clean build --no-daemon
+
+      - name: Publish Test Results
+        if: always()
+        uses: dorny/test-reporter@v2
+        with:
+          name: API Gateway Tests
+          path: api-gateway/build/test-results/test/**/*.xml
+          reporter: java-junit
+          fail-on-error: false
+          working-directory: .
+
+      # Docker publishing happens only for main pushes.
+
+      - name: Setup Docker Buildx
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Get Image Tag
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        id: sha
+        shell: bash
+        run: |
+          echo "short_sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Build Container
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./api-gateway
+          file: ./api-gateway/Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: |
+            ${{ env.IMAGE_PREFIX }}-api-gateway:${{ steps.sha.outputs.short_sha }}
+            ${{ env.IMAGE_PREFIX }}-api-gateway:main
+          cache-from: type=gha,scope=api-gateway
+          cache-to: type=gha,mode=max,scope=api-gateway
+
+      - name: Trivy Security Scan
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE_PREFIX }}-api-gateway:${{ steps.sha.outputs.short_sha }}
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          trivyignores: .trivyignore
+          exit-code: "1"
+
+      - name: Push Container
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          docker push "${{ env.IMAGE_PREFIX }}-api-gateway:${{ steps.sha.outputs.short_sha }}"
+          docker push "${{ env.IMAGE_PREFIX }}-api-gateway:main"
+
+      - name: Cleanup
+        if: always()
+        working-directory: .
+        run: docker compose down || true
+
+
+  # =========================================================
+  # Identity Service
+  # =========================================================
+
+  identity:
+    name: Identity Service
+    needs: changes
+
+    if: needs.changes.outputs.identity == 'true'
+
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: identity-service
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Enable Gradle wrapper
+        run: chmod +x gradlew
+
+      - name: Start PostgreSQL
+        working-directory: .
+        run: |
+          docker compose up -d postgres
+
+          for i in {1..30}; do
+            if docker exec fintech-postgres \
+              pg_isready -U fintech_user -d postgres; then
+
+              echo "PostgreSQL ready"
+              exit 0
+            fi
+
+            sleep 2
+          done
+
+          exit 1
+
+      - name: Test and Build
+        run: ./gradlew clean build --no-daemon
+
+      - name: Publish Test Results
+        if: always()
+        uses: dorny/test-reporter@v2
+        with:
+          name: Identity Tests
+          path: identity-service/build/test-results/test/**/*.xml
+          reporter: java-junit
+          fail-on-error: false
+          working-directory: .
+
+      - name: Setup Docker Buildx
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Get Image Tag
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        id: sha
+        shell: bash
+        run: |
+          echo "short_sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Build Container
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./identity-service
+          file: ./identity-service/Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: |
+            ${{ env.IMAGE_PREFIX }}-identity-service:${{ steps.sha.outputs.short_sha }}
+            ${{ env.IMAGE_PREFIX }}-identity-service:main
+          cache-from: type=gha,scope=identity-service
+          cache-to: type=gha,mode=max,scope=identity-service
+
+      - name: Trivy Security Scan
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE_PREFIX }}-identity-service:${{ steps.sha.outputs.short_sha }}
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          trivyignores: .trivyignore
+          exit-code: "1"
+
+      - name: Push Container
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          docker push "${{ env.IMAGE_PREFIX }}-identity-service:${{ steps.sha.outputs.short_sha }}"
+          docker push "${{ env.IMAGE_PREFIX }}-identity-service:main"
+
+      - name: Cleanup
+        if: always()
+        working-directory: .
+        run: docker compose down || true
+
+
+  # =========================================================
+  # Payment Service
+  # =========================================================
+
+  payment:
+    name: Payment Service
+    needs: changes
+
+    if: needs.changes.outputs.payment == 'true'
+
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: payment-service
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Enable Gradle wrapper
+        run: chmod +x gradlew
+
+      - name: Start PostgreSQL and Kafka
+        working-directory: .
+        run: |
+          docker compose up -d postgres zookeeper kafka
+
+          for i in {1..60}; do
+
+            POSTGRES_READY=false
+            KAFKA_READY=false
+
+            if docker exec fintech-postgres \
+              pg_isready -U fintech_user -d postgres >/dev/null 2>&1; then
+              POSTGRES_READY=true
+            fi
+
+            if docker exec fintech-kafka \
+              kafka-broker-api-versions \
+              --bootstrap-server localhost:29092 \
+              >/dev/null 2>&1; then
+              KAFKA_READY=true
+            fi
+
+            if [[ "$POSTGRES_READY" == "true" && "$KAFKA_READY" == "true" ]]; then
+              echo "PostgreSQL and Kafka ready"
+              exit 0
+            fi
+
+            sleep 2
+          done
+
+          exit 1
+
+      - name: Test and Build
+        run: ./gradlew clean build --no-daemon
+
+      - name: Publish Test Results
+        if: always()
+        uses: dorny/test-reporter@v2
+        with:
+          name: Payment Tests
+          path: payment-service/build/test-results/test/**/*.xml
+          reporter: java-junit
+          fail-on-error: false
+          working-directory: .
+
+      - name: Setup Docker Buildx
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Get Image Tag
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        id: sha
+        shell: bash
+        run: |
+          echo "short_sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Build Container
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./payment-service
+          file: ./payment-service/Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: |
+            ${{ env.IMAGE_PREFIX }}-payment-service:${{ steps.sha.outputs.short_sha }}
+            ${{ env.IMAGE_PREFIX }}-payment-service:main
+          cache-from: type=gha,scope=payment-service
+          cache-to: type=gha,mode=max,scope=payment-service
+
+      - name: Trivy Security Scan
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE_PREFIX }}-payment-service:${{ steps.sha.outputs.short_sha }}
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          trivyignores: .trivyignore
+          exit-code: "1"
+
+      - name: Push Container
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          docker push "${{ env.IMAGE_PREFIX }}-payment-service:${{ steps.sha.outputs.short_sha }}"
+          docker push "${{ env.IMAGE_PREFIX }}-payment-service:main"
+
+      - name: Cleanup
+        if: always()
+        working-directory: .
+        run: docker compose down || true
+
+
+  # =========================================================
+  # Ledger Service
+  # =========================================================
+
+  ledger:
+    name: Ledger Service
+    needs: changes
+
+    if: needs.changes.outputs.ledger == 'true'
+
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: ledger-service
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Enable Gradle wrapper
+        run: chmod +x gradlew
+
+      - name: Start PostgreSQL, Kafka and Redis
+        working-directory: .
+        run: |
+          docker compose up -d postgres redis zookeeper kafka
+
+          for i in {1..60}; do
+
+            POSTGRES_READY=false
+            REDIS_READY=false
+            KAFKA_READY=false
+
+            if docker exec fintech-postgres \
+              pg_isready -U fintech_user -d postgres >/dev/null 2>&1; then
+              POSTGRES_READY=true
+            fi
+
+            if docker exec fintech-redis \
+              redis-cli ping | grep -q PONG; then
+              REDIS_READY=true
+            fi
+
+            if docker exec fintech-kafka \
+              kafka-broker-api-versions \
+              --bootstrap-server localhost:29092 \
+              >/dev/null 2>&1; then
+              KAFKA_READY=true
+            fi
+
+            if [[ "$POSTGRES_READY" == "true" &&
+                  "$REDIS_READY" == "true" &&
+                  "$KAFKA_READY" == "true" ]]; then
+
+              echo "Ledger infrastructure ready"
+              exit 0
+            fi
+
+            sleep 2
+          done
+
+          exit 1
+
+      - name: Test and Build
+        run: ./gradlew clean build --no-daemon
+
+      - name: Publish Test Results
+        if: always()
+        uses: dorny/test-reporter@v2
+        with:
+          name: Ledger Tests
+          path: ledger-service/build/test-results/test/**/*.xml
+          reporter: java-junit
+          fail-on-error: false
+          working-directory: .
+
+      - name: Setup Docker Buildx
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Get Image Tag
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        id: sha
+        shell: bash
+        run: |
+          echo "short_sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Build Container
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./ledger-service
+          file: ./ledger-service/Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: |
+            ${{ env.IMAGE_PREFIX }}-ledger-service:${{ steps.sha.outputs.short_sha }}
+            ${{ env.IMAGE_PREFIX }}-ledger-service:main
+          cache-from: type=gha,scope=ledger-service
+          cache-to: type=gha,mode=max,scope=ledger-service
+
+      - name: Trivy Security Scan
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE_PREFIX }}-ledger-service:${{ steps.sha.outputs.short_sha }}
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          trivyignores: .trivyignore
+          exit-code: "1"
+
+      - name: Push Container
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          docker push "${{ env.IMAGE_PREFIX }}-ledger-service:${{ steps.sha.outputs.short_sha }}"
+          docker push "${{ env.IMAGE_PREFIX }}-ledger-service:main"
+
+      - name: Cleanup
+        if: always()
+        working-directory: .
+        run: docker compose down || true
+
+
+  # =========================================================
+  # Notification Service
+  # =========================================================
+
+  notification:
+    name: Notification Service
+    needs: changes
+
+    if: needs.changes.outputs.notification == 'true'
+
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: notification-service
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Enable Gradle wrapper
+        run: chmod +x gradlew
+
+      - name: Start PostgreSQL and Kafka
+        working-directory: .
+        run: |
+          docker compose up -d postgres zookeeper kafka
+
+          for i in {1..60}; do
+
+            POSTGRES_READY=false
+            KAFKA_READY=false
+
+            if docker exec fintech-postgres \
+              pg_isready -U fintech_user -d postgres >/dev/null 2>&1; then
+              POSTGRES_READY=true
+            fi
+
+            if docker exec fintech-kafka \
+              kafka-broker-api-versions \
+              --bootstrap-server localhost:29092 \
+              >/dev/null 2>&1; then
+              KAFKA_READY=true
+            fi
+
+            if [[ "$POSTGRES_READY" == "true" &&
+                  "$KAFKA_READY" == "true" ]]; then
+
+              echo "Notification infrastructure ready"
+              exit 0
+            fi
+
+            sleep 2
+          done
+
+          exit 1
+
+      - name: Test and Build
+        run: ./gradlew clean build --no-daemon
+
+      - name: Publish Test Results
+        if: always()
+        uses: dorny/test-reporter@v2
+        with:
+          name: Notification Tests
+          path: notification-service/build/test-results/test/**/*.xml
+          reporter: java-junit
+          fail-on-error: false
+          working-directory: .
+
+      - name: Setup Docker Buildx
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Get Image Tag
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        id: sha
+        shell: bash
+        run: |
+          echo "short_sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Build Container
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./notification-service
+          file: ./notification-service/Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: |
+            ${{ env.IMAGE_PREFIX }}-notification-service:${{ steps.sha.outputs.short_sha }}
+            ${{ env.IMAGE_PREFIX }}-notification-service:main
+          cache-from: type=gha,scope=notification-service
+          cache-to: type=gha,mode=max,scope=notification-service
+
+      - name: Trivy Security Scan
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE_PREFIX }}-notification-service:${{ steps.sha.outputs.short_sha }}
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          trivyignores: .trivyignore
+          exit-code: "1"
+
+      - name: Push Container
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          docker push "${{ env.IMAGE_PREFIX }}-notification-service:${{ steps.sha.outputs.short_sha }}"
+          docker push "${{ env.IMAGE_PREFIX }}-notification-service:main"
+
+      - name: Cleanup
+        if: always()
+        working-directory: .
+        run: docker compose down || true
+
+  # =========================================================
+  # Continuous Deployment — AWS EC2 / K3s
+  # =========================================================
+
+  deploy:
+    name: Deploy to AWS K3s
+    needs:
+      - changes
+      - api-gateway
+      - identity
+      - payment
+      - ledger
+      - notification
+
+    if: >-
+      ${{
+        always() &&
+        !failure() &&
+        !cancelled() &&
+        github.event_name == 'push' &&
+        github.ref == 'refs/heads/main' &&
+        vars.ENABLE_K3S_DEPLOY == 'true' &&
+        (
+          needs.changes.outputs.api_gateway == 'true' ||
+          needs.changes.outputs.identity == 'true' ||
+          needs.changes.outputs.payment == 'true' ||
+          needs.changes.outputs.ledger == 'true' ||
+          needs.changes.outputs.notification == 'true'
+        )
+      }}
+
+    runs-on:
+      - self-hosted
+      - Linux
+      - X64
+
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Verify K3s
+        run: |
+          sudo kubectl get nodes
+          sudo kubectl get pods -n fintech
+
+      - name: Deploy changed services
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          TAG="${GITHUB_SHA::7}"
+          PREFIX="$(echo "ghcr.io/${GITHUB_REPOSITORY_OWNER}/distributed-fintech" | tr '[:upper:]' '[:lower:]')"
+
+          echo "Deploying image tag: ${TAG}"
+
+          if [[ "${{ needs.changes.outputs.api_gateway }}" == "true" ]]; then
+            sudo kubectl set image deployment/api-gateway \
+              "*=${PREFIX}-api-gateway:${TAG}" \
+              -n fintech
+            sudo kubectl rollout status deployment/api-gateway \
+              -n fintech --timeout=10m
+          fi
+
+          if [[ "${{ needs.changes.outputs.identity }}" == "true" ]]; then
+            sudo kubectl set image deployment/identity-service \
+              "*=${PREFIX}-identity-service:${TAG}" \
+              -n fintech
+            sudo kubectl rollout status deployment/identity-service \
+              -n fintech --timeout=10m
+          fi
+
+          if [[ "${{ needs.changes.outputs.payment }}" == "true" ]]; then
+            sudo kubectl set image deployment/payment-service \
+              "*=${PREFIX}-payment-service:${TAG}" \
+              -n fintech
+            sudo kubectl rollout status deployment/payment-service \
+              -n fintech --timeout=10m
+          fi
+
+          if [[ "${{ needs.changes.outputs.ledger }}" == "true" ]]; then
+            sudo kubectl set image deployment/ledger-service \
+              "*=${PREFIX}-ledger-service:${TAG}" \
+              -n fintech
+            sudo kubectl rollout status deployment/ledger-service \
+              -n fintech --timeout=10m
+          fi
+
+          if [[ "${{ needs.changes.outputs.notification }}" == "true" ]]; then
+            sudo kubectl set image deployment/notification-service \
+              "*=${PREFIX}-notification-service:${TAG}" \
+              -n fintech
+            sudo kubectl rollout status deployment/notification-service \
+              -n fintech --timeout=10m
+          fi
+
+      - name: Verify deployment
+        run: |
+          sudo kubectl get deployments -n fintech
+          sudo kubectl get pods -n fintech
+
+      - name: Gateway smoke test
+        run: |
+          curl --fail --silent --show-error \
+            --retry 12 \
+            --retry-delay 5 \
+            http://127.0.0.1:30081/actuator/health/liveness
