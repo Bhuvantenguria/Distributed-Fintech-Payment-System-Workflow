@@ -199,6 +199,7 @@ export function ArchitectureFlow({
           return (
             <div key={node.id} className="relative flex items-stretch">
               <div
+                data-companion-target={isActive ? "active-service-node" : undefined}
                 className={`flex w-full flex-col justify-between rounded-xl border p-3 transition-all duration-300 ${getRingClasses(
                   node.id,
                   activeNode,
@@ -241,12 +242,14 @@ export function ArchitectureFlow({
       <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
         {INFRA_NODES.map((node) => {
           const Icon = node.icon;
+          const isActive = node.id === activeNode;
           const isOffline =
             node.id === "redis" && !infra.redisOnline;
 
           return (
             <div
               key={node.id}
+              data-companion-target={isActive ? "active-service-node" : undefined}
               className={`flex items-center justify-between rounded-xl border px-3 py-2.5 transition-all duration-300 ${getRingClasses(
                 node.id,
                 activeNode,

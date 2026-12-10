@@ -2,15 +2,17 @@ import { useEffect, useMemo, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
+  Compass,
   ExternalLink,
   Pause,
   Play,
   RotateCcw,
   SlidersHorizontal,
 } from "lucide-react";
+import { CompanionProvider, useCompanion } from "./companion/CompanionContext";
 import { ArchitectureFlow } from "./components/ArchitectureFlow";
 import { CustomRunnerPanel } from "./components/CustomRunnerPanel";
-import { SaiyanBuddyDrawer } from "./components/SaiyanBuddyDrawer";
+import { FloatingSaiyanCompanion } from "./components/FloatingSaiyanCompanion";
 import { StateInspector } from "./components/StateInspector";
 import { StepExplainer } from "./components/StepExplainer";
 import {
@@ -33,6 +35,15 @@ const DEFAULT_CUSTOM: CustomSimulationConfig = {
 };
 
 export function App() {
+  return (
+    <CompanionProvider>
+      <SimulatorWorkspace />
+    </CompanionProvider>
+  );
+}
+
+function SimulatorWorkspace() {
+  const { audioEnabled, startTour, emitAction } = useCompanion();
   const [scenarioId, setScenarioId] = useState<ScenarioId>("happy-path");
   const [showCustomBuilder, setShowCustomBuilder] = useState(false);
   const [customConfig, setCustomConfig] =
@@ -41,7 +52,6 @@ export function App() {
     useState<CustomSimulationConfig>(DEFAULT_CUSTOM);
   const [stepIndex, setStepIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const [audioEnabled, setAudioEnabled] = useState(false);
 
   const steps = useMemo(() => {
     if (scenarioId === "custom") {
@@ -97,6 +107,7 @@ export function App() {
     if (id !== "custom") {
       setShowCustomBuilder(false);
     }
+    emitAction("scenario-selected");
   };
 
   const runCustomSimulation = () => {
@@ -106,18 +117,11 @@ export function App() {
     setStepIndex(0);
   };
 
-  const startGuidedDemo = () => {
-    setScenarioId("happy-path");
-    setShowCustomBuilder(false);
-    setStepIndex(0);
-    setPlaying(true);
-  };
-
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
       <header className="border-b border-slate-800/80 bg-slate-950/90 backdrop-blur">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
-          <div>
+          <div data-companion-target="header-brand">
             <div className="flex items-center gap-2">
               <span className="inline-block h-2.5 w-2.5 rounded-full bg-cyan-400" />
               <h1 className="text-base font-bold tracking-tight text-white sm:text-lg">
@@ -129,23 +133,36 @@ export function App() {
             </p>
           </div>
 
-          <a
-            href="https://github.com/Bhuvantenguria/Distributed-Fintech-Payment-System-Workflow"
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-cyan-500/60 hover:text-cyan-300"
-          >
-            Source Repository
-            <ExternalLink className="h-3.5 w-3.5" />
-          </a>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={startTour}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-1.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-400/20"
+            >
+              <Compass className="h-3.5 w-3.5" />
+              Guided Tour
+            </button>
+            <a
+              href="https://github.com/Bhuvantenguria/Distributed-Fintech-Payment-System-Workflow"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-cyan-500/60 hover:text-cyan-300"
+            >
+              Source Repository
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          </div>
         </div>
       </header>
 
-      <main className="mx-auto flex max-w-7xl flex-col gap-5 px-4 py-5 pb-28 sm:px-6">
+      <main className="mx-auto flex max-w-7xl flex-col gap-5 px-4 py-5 pb-32 sm:px-6">
         {/* Scenario Picker + Playback Controls */}
         <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-1.5">
+            <div
+              data-companion-target="scenario-picker"
+              className="flex flex-wrap gap-1.5"
+            >
               {SCENARIOS.map((s) => (
                 <button
                   key={s.id}
@@ -166,7 +183,11 @@ export function App() {
 
               <button
                 type="button"
-                onClick={() => setShowCustomBuilder((v) => !v)}
+                data-companion-target="custom-builder-btn"
+                onClick={() => {
+                  setShowCustomBuilder((v) => !v);
+                  emitAction("custom-builder-opened");
+                }}
                 className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
                   showCustomBuilder || scenarioId === "custom"
                     ? "border-violet-400 bg-violet-500/20 text-violet-100"
@@ -179,7 +200,10 @@ export function App() {
             </div>
 
             {/* Playback controls */}
-            <div className="flex items-center gap-1.5">
+            <div
+              data-companion-target="playback-next"
+              className="flex items-center gap-1.5"
+            >
               <button
                 type="button"
                 onClick={() => {
@@ -200,6 +224,7 @@ export function App() {
                     setStepIndex(0);
                   }
                   setPlaying((p) => !p);
+                  emitAction("step-advanced");
                 }}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-cyan-400"
               >
@@ -221,6 +246,7 @@ export function App() {
                 onClick={() => {
                   setPlaying(false);
                   setStepIndex((p) => Math.min(steps.length - 1, p + 1));
+                  emitAction("step-advanced");
                 }}
                 disabled={stepIndex >= steps.length - 1}
                 className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:border-slate-500 disabled:opacity-40"
@@ -302,13 +328,11 @@ export function App() {
         <StateInspector snapshot={currentStep.snapshot} />
       </main>
 
-      <SaiyanBuddyDrawer
-        step={currentStep}
-        totalSteps={steps.length}
-        isPlaying={playing}
-        audioEnabled={audioEnabled}
-        onAudioEnabledChange={setAudioEnabled}
-        onAdvanceStep={() => {
+      <FloatingSaiyanCompanion
+        simStep={currentStep}
+        totalSimSteps={steps.length}
+        simPlaying={playing}
+        onAdvanceSimStep={() => {
           setStepIndex((prev) => {
             if (prev >= steps.length - 1) {
               setPlaying(false);
@@ -317,7 +341,6 @@ export function App() {
             return prev + 1;
           });
         }}
-        onStartGuidedDemo={startGuidedDemo}
       />
     </div>
   );
