@@ -27,3 +27,7 @@ logs/
 
 # Local Kubernetes secrets
 k8s/secrets/secret.local.yaml
+
+# Web workflow simulator
+web/node_modules/
+web/dist/

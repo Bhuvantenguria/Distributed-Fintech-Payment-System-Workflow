@@ -6,6 +6,41 @@ This project is designed as a backend-focused portfolio system that demonstrates
 
 ---
 
+# Interactive Workflow Simulator (`web/`)
+
+A self-contained Vite + React simulator under [`web/`](web/) lets you step through the system's core logic in a browser (no Docker or database required) and deploy directly to **Vercel**.
+
+* **8 guided scenarios + Custom Chaos Builder**: Happy Path Saga, Insufficient Balance (zero mutation), Idempotency Replay vs `409` Conflict, Concurrent Double-Spend + Deterministic UUID Lock Ordering, Kafka Outage + Transactional Outbox Retry, Redis Outage (Fail-Closed Gateway vs DB Read Fallback), Stuck Payment Recovery, and Spoofed `X-USER-ID` Header Defense.
+* **Live inspection**: Animates the active microservice hop alongside the exact Java class/method snippets and real-time mutations across `accounts`, `payments`, `outbox_events`, `ledger_entries` (`DEBIT`/`CREDIT`), `ledger_processing_results`, `notifications`, and reconciliation invariants.
+
+### Run Locally
+```bash
+cd web
+npm install
+npm run dev
+```
+
+### Deploy on Vercel
+Import this repository in Vercel and set **Root Directory** to `web` (configured via [`web/vercel.json`](web/vercel.json)).
+
+```mermaid
+flowchart LR
+    C[Client] -->|Bearer JWT + idempotencyKey| G[API Gateway :8081]
+    G -->|PING + Token Bucket| R[(Redis :6379)]
+    G -->|Trusted X-USER-ID| P[Payment Service :8083]
+    P -->|Same TX: Payment + Outbox| PDB[(payment_db)]
+    P -->|OutboxPublisher: payments.created| K[Kafka :9092]
+    K --> L[Ledger Service :8084]
+    L -->|Deterministic UUID Lock + DEBIT/CREDIT| LDB[(ledger_db)]
+    L -->|ledger.completed / ledger.failed| K
+    K --> P
+    P -->|payments.completed / payments.failed| K
+    K --> N[Notification Service :8085]
+    N --> NDB[(notification_db)]
+```
+
+---
+
 # Architecture
 
 ```text
