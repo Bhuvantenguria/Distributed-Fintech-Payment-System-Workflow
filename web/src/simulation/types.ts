@@ -1,3 +1,5 @@
+import { NarrationKey } from "./narrationCatalog";
+
 export type ServiceNodeId =
   | "client"
   | "api-gateway"
@@ -129,6 +131,9 @@ export interface WorkflowStep {
   whyItMatters: string;
   purpose: string;
   realWorldExample: string;
+  narrationKey: NarrationKey;
+  avatarCue: "calm" | "analyze" | "brace" | "deflect" | "kamehameha";
+  dangerLabel?: string;
   codeRef: CodeReference;
   payload?: Record<string, unknown>;
   snapshot: SystemSnapshot;

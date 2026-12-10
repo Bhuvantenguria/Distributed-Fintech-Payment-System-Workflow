@@ -41,6 +41,7 @@ export function App() {
     useState<CustomSimulationConfig>(DEFAULT_CUSTOM);
   const [stepIndex, setStepIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [audioEnabled, setAudioEnabled] = useState(false);
 
   const steps = useMemo(() => {
     if (scenarioId === "custom") {
@@ -53,7 +54,7 @@ export function App() {
   const scenarioMeta = SCENARIOS.find((s) => s.id === scenarioId);
 
   useEffect(() => {
-    if (!playing) return;
+    if (!playing || audioEnabled) return;
     const timer = window.setInterval(() => {
       setStepIndex((prev) => {
         if (prev >= steps.length - 1) {
@@ -62,9 +63,9 @@ export function App() {
         }
         return prev + 1;
       });
-    }, 1800);
+    }, 2200);
     return () => window.clearInterval(timer);
-  }, [playing, steps.length]);
+  }, [playing, audioEnabled, steps.length]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -305,6 +306,17 @@ export function App() {
         step={currentStep}
         totalSteps={steps.length}
         isPlaying={playing}
+        audioEnabled={audioEnabled}
+        onAudioEnabledChange={setAudioEnabled}
+        onAdvanceStep={() => {
+          setStepIndex((prev) => {
+            if (prev >= steps.length - 1) {
+              setPlaying(false);
+              return prev;
+            }
+            return prev + 1;
+          });
+        }}
         onStartGuidedDemo={startGuidedDemo}
       />
     </div>

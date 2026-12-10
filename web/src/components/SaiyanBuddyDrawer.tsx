@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   BookOpenCheck,
   Compass,
+  Languages,
   Play,
   Sparkles,
   Square,
@@ -9,13 +10,21 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
+import {
+  useVoiceStudioAudio,
+  VoiceLanguage,
+} from "../hooks/useVoiceStudioAudio";
+import { NARRATION_CATALOG } from "../simulation/narrationCatalog";
 import { WorkflowStep } from "../simulation/types";
-import { SaiyanAvatar } from "./SaiyanAvatar";
+import { AvatarPose, FullBodySaiyanAvatar } from "./FullBodySaiyanAvatar";
 
 interface SaiyanBuddyDrawerProps {
   step: WorkflowStep;
   totalSteps: number;
   isPlaying: boolean;
+  audioEnabled: boolean;
+  onAudioEnabledChange: (enabled: boolean) => void;
+  onAdvanceStep: () => void;
   onStartGuidedDemo: () => void;
 }
 
@@ -23,76 +32,79 @@ export function SaiyanBuddyDrawer({
   step,
   totalSteps,
   isPlaying,
+  audioEnabled,
+  onAudioEnabledChange,
+  onAdvanceStep,
   onStartGuidedDemo,
 }: SaiyanBuddyDrawerProps) {
   const [open, setOpen] = useState(true);
   const [tab, setTab] = useState<"mentor" | "guide">("mentor");
-  const [audioEnabled, setAudioEnabled] = useState(false);
-  const [speaking, setSpeaking] = useState(false);
+  const [language, setLanguage] = useState<VoiceLanguage>("en");
   const [rate, setRate] = useState<1 | 1.25>(1);
+  const [kamehamehaBurst, setKamehamehaBurst] = useState(false);
 
-  const speechSupported =
-    typeof window !== "undefined" && "speechSynthesis" in window;
-
-  const stopSpeech = () => {
-    if (speechSupported) {
-      window.speechSynthesis.cancel();
-    }
-    setSpeaking(false);
-  };
-
-  const speakCurrentStep = () => {
-    if (!speechSupported) return;
-    window.speechSynthesis.cancel();
-    const text = `Step ${step.stepNumber}: ${step.title}. Purpose: ${step.purpose} Example: ${step.realWorldExample}`;
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.rate = rate;
-    utterance.pitch = 1.05;
-
-    const voices = window.speechSynthesis.getVoices();
-    const preferred =
-      voices.find((v) => v.lang.startsWith("en") && v.name.includes("Natural")) ??
-      voices.find((v) => v.lang.startsWith("en"));
-    if (preferred) {
-      utterance.voice = preferred;
-    }
-
-    utterance.onstart = () => setSpeaking(true);
-    utterance.onend = () => setSpeaking(false);
-    utterance.onerror = () => setSpeaking(false);
-
-    window.speechSynthesis.speak(utterance);
-  };
-
+  // Trigger exact 0.5s Kamehameha burst when an edge case resolves or transfer completes
   useEffect(() => {
-    if (audioEnabled) {
-      speakCurrentStep();
-    } else {
-      stopSpeech();
+    if (step.avatarCue !== "kamehameha") {
+      setKamehamehaBurst(false);
+      return;
     }
-    return () => {
-      if (speechSupported) {
-        window.speechSynthesis.cancel();
-      }
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step.id, audioEnabled, rate]);
+    setKamehamehaBurst(true);
+    const timer = window.setTimeout(() => {
+      setKamehamehaBurst(false);
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [step.id, step.avatarCue]);
+
+  const effectivePose: AvatarPose =
+    step.avatarCue === "kamehameha"
+      ? kamehamehaBurst
+        ? "kamehameha"
+        : "triumph"
+      : step.avatarCue;
+
+  const localizedCatalog = NARRATION_CATALOG[step.narrationKey];
+  const displayPurpose =
+    language === "hi" ? localizedCatalog.purposeHi : step.purpose;
+  const displayExample =
+    language === "hi" ? localizedCatalog.exampleHi : step.realWorldExample;
+
+  const { speaking, mouthLevel, audioSourceLabel, play, stop } =
+    useVoiceStudioAudio({
+      narrationKey: step.narrationKey,
+      stepId: step.id,
+      language,
+      audioEnabled,
+      rate,
+      onPlaybackEnded: () => {
+        if (isPlaying && audioEnabled) {
+          onAdvanceStep();
+        }
+      },
+    });
 
   if (!open) {
     return (
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="fixed bottom-5 right-5 z-40 flex items-center gap-3 rounded-2xl border border-amber-400/50 bg-slate-900/95 px-3.5 py-2.5 shadow-2xl shadow-amber-500/15 backdrop-blur transition hover:scale-[1.02] hover:border-amber-300"
+        className="fixed bottom-4 right-4 z-40 flex items-center gap-2.5 rounded-2xl border border-amber-400/50 bg-slate-900/95 px-3 py-2 shadow-2xl shadow-amber-500/15 backdrop-blur transition hover:scale-[1.02] hover:border-amber-300"
       >
-        <SaiyanAvatar outcome={step.outcome} speaking={speaking} size={42} />
+        <div className="scale-50 -my-12 -mx-10">
+          <FullBodySaiyanAvatar
+            pose={effectivePose}
+            mouthLevel={mouthLevel}
+            speaking={speaking}
+            dangerLabel={step.dangerLabel}
+          />
+        </div>
         <div className="text-left">
           <div className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
             <Sparkles className="h-3.5 w-3.5" />
-            AI Saiyan Buddy
+            Saiyan Guide ({language.toUpperCase()})
           </div>
           <div className="text-[11px] text-slate-300">
-            {speaking ? "Speaking step guide..." : "Open guide & audio mode"}
+            {speaking ? "Speaking..." : "Open Buddy & Audio"}
           </div>
         </div>
       </button>
@@ -101,182 +113,201 @@ export function SaiyanBuddyDrawer({
 
   return (
     <aside
-      aria-label="AI Super Saiyan Buddy Guide"
-      className="fixed bottom-4 right-4 z-40 flex max-h-[82vh] w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-amber-400/40 bg-slate-900/95 shadow-2xl shadow-amber-500/15 backdrop-blur-md sm:w-[410px]"
+      aria-label="Floating AI Super Saiyan Guide"
+      className="fixed bottom-3 right-3 z-40 flex max-h-[86vh] w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-2xl border border-amber-400/40 bg-slate-900/95 shadow-2xl shadow-amber-500/15 backdrop-blur-md sm:bottom-4 sm:right-4 sm:w-[410px]"
     >
-      {/* Header */}
-      <div className="flex items-center justify-between gap-3 border-b border-slate-800 bg-gradient-to-r from-amber-500/10 via-slate-900 to-cyan-500/10 px-4 py-3">
-        <div className="flex items-center gap-3">
-          <SaiyanAvatar outcome={step.outcome} speaking={speaking} size={56} />
-          <div>
-            <div className="flex items-center gap-1.5">
-              <span className="text-sm font-bold text-amber-300">
-                Saiyan Architect Buddy
-              </span>
-              <span className="rounded bg-amber-400/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-200">
-                LVL 9001
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-300">
-              {speaking
-                ? "Narrating step logic & example..."
-                : isPlaying
-                  ? `Auto-playing Step ${step.stepNumber}/${totalSteps}`
-                  : "Free drawer + Voice mode"}
-            </p>
-          </div>
+      {/* Top Bar */}
+      <div className="flex items-center justify-between gap-2 border-b border-slate-800 bg-gradient-to-r from-amber-500/10 via-slate-900 to-cyan-500/10 px-3.5 py-2.5">
+        <div className="flex items-center gap-2">
+          <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse" />
+          <span className="text-xs font-bold tracking-wide text-amber-300">
+            AI Saiyan Buddy
+          </span>
+          <span className="rounded bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[10px] text-cyan-300">
+            {audioSourceLabel}
+          </span>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setOpen(false)}
-          className="rounded-lg border border-slate-700 bg-slate-950/70 p-1.5 text-slate-400 transition hover:text-white"
-          title="Minimize Buddy Drawer"
-        >
-          <X className="h-4 w-4" />
-        </button>
+        <div className="flex items-center gap-1.5">
+          {/* Seamless Hindi / English Toggle */}
+          <div
+            role="group"
+            aria-label="Voice and explanation language"
+            className="inline-flex items-center rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-[11px]"
+          >
+            <Languages className="mx-1 h-3 w-3 text-slate-400" />
+            <button
+              type="button"
+              onClick={() => setLanguage("en")}
+              className={`rounded-md px-2 py-0.5 font-semibold transition ${
+                language === "en"
+                  ? "bg-cyan-500 text-slate-950"
+                  : "text-slate-300 hover:text-white"
+              }`}
+            >
+              EN
+            </button>
+            <button
+              type="button"
+              onClick={() => setLanguage("hi")}
+              className={`rounded-md px-2 py-0.5 font-semibold transition ${
+                language === "hi"
+                  ? "bg-amber-400 text-slate-950"
+                  : "text-slate-300 hover:text-white"
+              }`}
+            >
+              हिंदी
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            className="rounded-lg border border-slate-700 bg-slate-950/70 p-1 text-slate-400 transition hover:text-white"
+            title="Minimize Buddy"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
       </div>
 
-      {/* Mode Switch + Audio Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-2.5 text-xs">
-        <div className="flex gap-1.5">
+      {/* Full-body Floating Avatar Stage */}
+      <div className="relative flex flex-col items-center border-b border-slate-800/80 bg-[radial-gradient(circle_at_center,rgba(56,189,248,0.12),transparent_70%)] px-3 py-2">
+        <FullBodySaiyanAvatar
+          pose={effectivePose}
+          mouthLevel={mouthLevel}
+          speaking={speaking}
+          dangerLabel={step.dangerLabel}
+        />
+      </div>
+
+      {/* Controls Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-3.5 py-2 text-xs">
+        <div className="flex gap-1">
           <button
             type="button"
             onClick={() => setTab("mentor")}
-            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-medium transition ${
+            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium transition ${
               tab === "mentor"
-                ? "bg-amber-400/20 text-amber-200 border border-amber-400/40"
+                ? "border border-amber-400/40 bg-amber-400/20 text-amber-200"
                 : "text-slate-400 hover:text-slate-200"
             }`}
           >
             <BookOpenCheck className="h-3.5 w-3.5" />
-            Step Purpose
+            {language === "hi" ? "समझें" : "Step Guide"}
           </button>
           <button
             type="button"
             onClick={() => setTab("guide")}
-            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-medium transition ${
+            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium transition ${
               tab === "guide"
-                ? "bg-cyan-500/20 text-cyan-200 border border-cyan-400/40"
+                ? "border border-cyan-400/40 bg-cyan-500/20 text-cyan-200"
                 : "text-slate-400 hover:text-slate-200"
             }`}
           >
             <Compass className="h-3.5 w-3.5" />
-            How to Run
+            {language === "hi" ? "कैसे चलाएं" : "How to Run"}
           </button>
         </div>
 
-        {speechSupported && (
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setRate((r) => (r === 1 ? 1.25 : 1))}
-              className="rounded border border-slate-700 bg-slate-950 px-1.5 py-1 font-mono text-[10px] text-slate-300 hover:border-slate-500"
-              title="Toggle voice speed"
-            >
-              {rate}x
-            </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setRate((r) => (r === 1 ? 1.25 : 1))}
+            className="rounded border border-slate-700 bg-slate-950 px-1.5 py-1 font-mono text-[10px] text-slate-300 hover:border-slate-500"
+            title="Playback speed"
+          >
+            {rate}x
+          </button>
 
-            <button
-              type="button"
-              onClick={() => setAudioEnabled((v) => !v)}
-              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-medium transition ${
-                audioEnabled
-                  ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-300"
-                  : "border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-500"
-              }`}
-              title="Automatically narrate every step"
-            >
-              {audioEnabled ? (
-                <>
-                  <Volume2 className="h-3.5 w-3.5" />
-                  Audio ON
-                </>
-              ) : (
-                <>
-                  <VolumeX className="h-3.5 w-3.5" />
-                  Audio OFF
-                </>
-              )}
-            </button>
-          </div>
-        )}
+          <button
+            type="button"
+            onClick={() => onAudioEnabledChange(!audioEnabled)}
+            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-medium transition ${
+              audioEnabled
+                ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-300"
+                : "border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-500"
+            }`}
+            title="Auto-narrate on every step"
+          >
+            {audioEnabled ? (
+              <>
+                <Volume2 className="h-3.5 w-3.5" />
+                Auto ON
+              </>
+            ) : (
+              <>
+                <VolumeX className="h-3.5 w-3.5" />
+                Auto OFF
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
-      {/* Body */}
-      <div className="overflow-y-auto p-4 text-xs leading-relaxed">
+      {/* Scrollable Explanation Body */}
+      <div className="overflow-y-auto p-3.5 text-xs leading-relaxed">
         {tab === "mentor" ? (
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="font-mono text-[11px] font-semibold text-cyan-300">
-                STEP {step.stepNumber} OF {totalSteps}
+                STEP {step.stepNumber} / {totalSteps}
+                {isPlaying ? " · AUTO" : ""}
               </span>
 
-              {speechSupported && (
-                <button
-                  type="button"
-                  onClick={speaking ? stopSpeech : speakCurrentStep}
-                  className="inline-flex items-center gap-1 rounded-md border border-amber-400/40 bg-amber-400/10 px-2 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-400/20"
-                >
-                  {speaking ? (
-                    <>
-                      <Square className="h-3 w-3 fill-current" />
-                      Stop Voice
-                    </>
-                  ) : (
-                    <>
-                      <Volume2 className="h-3 w-3" />
-                      Speak Step
-                    </>
-                  )}
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => (speaking ? stop() : void play())}
+                className="inline-flex items-center gap-1 rounded-md border border-amber-400/40 bg-amber-400/10 px-2.5 py-1 text-[11px] font-semibold text-amber-200 transition hover:bg-amber-400/20"
+              >
+                {speaking ? (
+                  <>
+                    <Square className="h-3 w-3 fill-current" />
+                    {language === "hi" ? "रोकें" : "Stop"}
+                  </>
+                ) : (
+                  <>
+                    <Volume2 className="h-3 w-3" />
+                    {language === "hi" ? "सुनें" : "Speak"}
+                  </>
+                )}
+              </button>
             </div>
 
-            <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-3">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-cyan-300">
-                Purpose of This Step
+            <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-2.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-cyan-300">
+                {language === "hi" ? "इस स्टेप का उद्देश्य" : "Purpose"}
               </div>
-              <p className="mt-1 text-slate-200">{step.purpose}</p>
+              <p className="mt-1 text-slate-200">{displayPurpose}</p>
             </div>
 
-            <div className="rounded-xl border border-amber-400/25 bg-amber-500/5 p-3">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-amber-300">
-                Real-World Example
+            <div className="rounded-xl border border-amber-400/25 bg-amber-500/5 p-2.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-amber-300">
+                {language === "hi" ? "आसान उदाहरण" : "Real-World Example"}
               </div>
-              <p className="mt-1 text-amber-100/90">{step.realWorldExample}</p>
+              <p className="mt-1 text-amber-100/90">{displayExample}</p>
             </div>
-
-            <p className="text-[11px] text-slate-400">
-              Tip: Use <kbd className="rounded bg-slate-800 px-1 py-0.5 font-mono">←</kbd> /{" "}
-              <kbd className="rounded bg-slate-800 px-1 py-0.5 font-mono">→</kbd> keys to step through, or switch to{" "}
-              <strong className="text-slate-200">How to Run</strong> for a quick tour.
-            </p>
           </div>
         ) : (
-          <div className="flex flex-col gap-3">
-            <p className="text-slate-200">
-              Power up and see how 5 microservices move money safely without distributed database locks:
-            </p>
+          <div className="flex flex-col gap-2.5">
             <ol className="flex flex-col gap-2 text-slate-300">
-              <li className="rounded-lg border border-slate-800 bg-slate-950/70 p-2.5">
-                <strong className="text-amber-300">1. Pick a Scenario:</strong> Start with{" "}
-                <span className="font-mono text-cyan-300">Happy Path</span>, then test{" "}
-                <span className="font-mono text-cyan-300">Double-Spend</span> or{" "}
-                <span className="font-mono text-cyan-300">Kafka Outage</span>.
+              <li className="rounded-lg border border-slate-800 bg-slate-950/70 p-2">
+                <strong className="text-amber-300">1.</strong>{" "}
+                {language === "hi"
+                  ? "ऊपर से कोई भी Scenario चुनें (जैसे Happy Path, Double-Spend या Kafka Outage)।"
+                  : "Pick a scenario above (Happy Path, Double-Spend, or Kafka Outage)."}
               </li>
-              <li className="rounded-lg border border-slate-800 bg-slate-950/70 p-2.5">
-                <strong className="text-amber-300">2. Step or Auto-Play:</strong> Click{" "}
-                <span className="font-mono text-cyan-300">Next</span> or press{" "}
-                <span className="font-mono text-cyan-300">Space</span> to watch each hop light up.
+              <li className="rounded-lg border border-slate-800 bg-slate-950/70 p-2">
+                <strong className="text-amber-300">2.</strong>{" "}
+                {language === "hi"
+                  ? "Next / Auto-Play दबाएं और देखें कि अवतार हर खतरे को रोककर अंत में Kamehameha से केस कैसे हल करता है।"
+                  : "Click Next or Auto-Play to watch the avatar brace against edge cases and fire a 0.5s Kamehameha when resolved."}
               </li>
-              <li className="rounded-lg border border-slate-800 bg-slate-950/70 p-2.5">
-                <strong className="text-amber-300">3. Watch DB Invariants:</strong> Check the pulsing cyan tabs below and confirm{" "}
-                <span className="font-mono text-emerald-300">DEBIT == CREDIT</span>.
-              </li>
-              <li className="rounded-lg border border-slate-800 bg-slate-950/70 p-2.5">
-                <strong className="text-amber-300">4. Turn On Audio Mode:</strong> Toggle{" "}
-                <span className="font-mono text-emerald-300">Audio ON</span> above so I narrate each step aloud as you walk through!
+              <li className="rounded-lg border border-slate-800 bg-slate-950/70 p-2">
+                <strong className="text-amber-300">3.</strong>{" "}
+                {language === "hi"
+                  ? "ऊपर EN / हिंदी और Auto ON से आप VoiceStudio की आवाज़ के साथ पूरा फ्लो सुन सकते हैं।"
+                  : "Toggle EN / हिंदी and Auto ON for VoiceStudio lip-synced narration."}
               </li>
             </ol>
 
@@ -284,12 +315,15 @@ export function SaiyanBuddyDrawer({
               type="button"
               onClick={() => {
                 setTab("mentor");
+                onAudioEnabledChange(true);
                 onStartGuidedDemo();
               }}
-              className="mt-1 inline-flex items-center justify-center gap-2 rounded-xl bg-amber-400 px-3 py-2 text-xs font-bold text-slate-950 transition hover:bg-amber-300"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-400 px-3 py-2 text-xs font-bold text-slate-950 transition hover:bg-amber-300"
             >
               <Play className="h-3.5 w-3.5 fill-current" />
-              Start Guided Demo (Happy Path)
+              {language === "hi"
+                ? "आवाज़ के साथ गाइडेड डेमो शुरू करें"
+                : "Start Guided Demo with Voice"}
             </button>
           </div>
         )}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildCustomTransferSteps, buildScenarioSteps } from "./engine";
+import { NARRATION_CATALOG } from "./narrationCatalog";
 import { SCENARIOS } from "./scenariosMeta";
 
 describe("Fintech simulation engine invariants", () => {
@@ -122,6 +123,11 @@ describe("Fintech simulation engine invariants", () => {
         expect(step.stepNumber).toBe(idx + 1);
         expect(step.purpose.trim().length).toBeGreaterThan(10);
         expect(step.realWorldExample.trim().length).toBeGreaterThan(10);
+        expect(NARRATION_CATALOG[step.narrationKey].en.length).toBeGreaterThan(10);
+        expect(NARRATION_CATALOG[step.narrationKey].hi.length).toBeGreaterThan(10);
+        expect(["calm", "analyze", "brace", "deflect", "kamehameha"]).toContain(
+          step.avatarCue,
+        );
       });
     }
   });
