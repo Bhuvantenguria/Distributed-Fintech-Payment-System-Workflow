@@ -10,8 +10,10 @@ export type CompanionGesture =
   | "explain"
   | "brace"
   | "deflect"
+  | "charge"
   | "kamehameha"
-  | "celebrate";
+  | "celebrate"
+  | "thumbsUp";
 
 export type CompanionActionEvent =
   | "scenario-selected"

@@ -155,7 +155,7 @@ function SimulatorWorkspace() {
         </div>
       </header>
 
-      <main className="mx-auto flex max-w-7xl flex-col gap-5 px-4 py-5 pb-32 sm:px-6">
+      <main className="mx-auto flex max-w-7xl flex-col gap-5 px-4 py-5 pb-56 sm:px-6 sm:pb-48">
         {/* Scenario Picker + Playback Controls */}
         <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
