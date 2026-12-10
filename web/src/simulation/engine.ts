@@ -275,7 +275,8 @@ export function buildCustomTransferSteps(
     realWorldExample:
       "Ordering coffee on an app in a weak-signal elevator: your phone attaches an order ID so if you tap 'Pay' twice, the café only charges you once.",
     narrationKey: "client-submit",
-    avatarCue: "calm",
+    happyExpectation: "Valid JWT + fresh idempotencyKey passes gateway and enters PaymentService.",
+    edgeCaseExpectation: "Missing/expired JWT returns 401; duplicate key replays or conflicts (409).",
     codeRef: {
       file: "payment-service/.../PaymentController.java",
       method: "createPayment(@RequestHeader(\"X-USER-ID\") String authenticatedUserId, @RequestBody CreatePaymentRequest request)",
@@ -316,8 +317,8 @@ export function buildCustomTransferSteps(
     realWorldExample:
       "A bank security guard rips off any handwritten 'I am Alice / Admin' sticker you taped to your jacket and checks your official passport (JWT) instead.",
     narrationKey: "gateway-jwt",
-    avatarCue: config.spoofSenderHeader ? "brace" : "analyze",
-    dangerLabel: config.spoofSenderHeader ? "SPOOFED HEADER" : undefined,
+    happyExpectation: "Strips client X-USER-* headers, verifies JWT, injects trusted X-USER-ID.",
+    edgeCaseExpectation: "Spoofed X-USER-ID/ADMIN headers are wiped; sender mismatch is blocked (403).",
     codeRef: {
       file: "api-gateway/.../JwtAuthenticationFilter.java",
       method: "stripClientIdentityHeaders(ServerWebExchange exchange)",
@@ -349,8 +350,8 @@ export function buildCustomTransferSteps(
       realWorldExample:
         "Even after passing the front door with your own ID, the teller rejects you if the withdrawal slip has someone else's account name written on it.",
       narrationKey: "security-blocked",
-      avatarCue: "deflect",
-      dangerLabel: "403 IDOR BLOCKED",
+      happyExpectation: "When authenticatedUserId == senderId, request proceeds to Redis rate limiter.",
+      edgeCaseExpectation: "Mismatch throws SenderIdentityMismatchException (403) before any DB write.",
       codeRef: {
         file: "payment-service/.../PaymentController.java",
         method: "createPayment",
@@ -384,8 +385,8 @@ export function buildCustomTransferSteps(
         realWorldExample:
           "If the bank's crowd-control turnstile loses power, we close the transfer counter temporarily rather than letting unlimited unmonitored traffic rush the vault.",
         narrationKey: "redis-outage-503",
-        avatarCue: "deflect",
-        dangerLabel: "REDIS DOWN 503",
+        happyExpectation: "When Redis responds PONG, token bucket checks allow up to 5 req/s burst.",
+        edgeCaseExpectation: "Redis outage fails closed with 503 on /api/payments/**; auth/reads stay up.",
         codeRef: {
           file: "api-gateway/.../RedisRateLimitAvailabilityFilter.java",
           method: "filter(ServerWebExchange exchange, GatewayFilterChain chain)",
@@ -419,7 +420,8 @@ export function buildCustomTransferSteps(
       realWorldExample:
         "Like punching one slot on a 5-punch fast-pass card before entering the express lane—if you spam 20 requests at once, extras wait or get throttled.",
       narrationKey: "redis-permit",
-      avatarCue: "analyze",
+      happyExpectation: "Consumes 1 token from per-user bucket and forwards to PaymentService.",
+      edgeCaseExpectation: "Burst > 5 returns 429 Too Many Requests; Redis down triggers 503 fail-closed.",
       codeRef: {
         file: "api-gateway/.../application.yaml",
         method: "RequestRateLimiter",
@@ -472,7 +474,8 @@ export function buildCustomTransferSteps(
       realWorldExample:
         "Writing a check and dropping the delivery slip into a locked outbox on the same desk—even if the courier van breaks down, the slip is already recorded.",
       narrationKey: "payment-outbox-tx",
-      avatarCue: "calm",
+      happyExpectation: "Payment (PROCESSING) + OutboxEvent (published=false) commit together in payment_db.",
+      edgeCaseExpectation: "If DB fails, both roll back cleanly; if Kafka is down, outbox waits safely.",
       codeRef: {
         file: "payment-service/.../PaymentCreationService.java",
         method: "createNewPayment(CreatePaymentRequest request)",
@@ -509,8 +512,8 @@ export function buildCustomTransferSteps(
         realWorldExample:
           "The courier truck is out of service, so the clerk leaves the delivery slip in the outbox tray and notes 'Attempt #1 failed' instead of throwing away your order.",
         narrationKey: "kafka-offline-outbox",
-        avatarCue: "brace",
-        dangerLabel: "KAFKA OUTAGE",
+        happyExpectation: "Normally OutboxPublisher sends payments.created immediately on next 2s poll.",
+        edgeCaseExpectation: "Kafka down increments attemptCount, logs lastError, and keeps published=false.",
         codeRef: {
           file: "payment-service/.../OutboxPublisher.java",
           method: "publishEvent(OutboxEvent event)",
@@ -549,7 +552,8 @@ export function buildCustomTransferSteps(
         realWorldExample:
           "When the courier truck restarts, the clerk hands over the waiting slip, waits for a signed pickup receipt (ACK), and stamps it 'Sent'.",
         narrationKey: "kafka-recover-publish",
-        avatarCue: "kamehameha",
+        happyExpectation: "Broker ACKs payments.created and OutboxPublisher marks published=true.",
+        edgeCaseExpectation: "If ACK or DB update fails, row stays unpublished and Ledger deduplicates retries.",
         codeRef: {
           file: "payment-service/.../OutboxPublisher.java",
           method: "publishEvents()",
@@ -585,7 +589,8 @@ export function buildCustomTransferSteps(
         realWorldExample:
           "Handing your signed transfer slip to the bank's internal courier belt so you get an instant 'Processing' receipt instead of waiting at the counter.",
         narrationKey: "outbox-publish",
-        avatarCue: "calm",
+        happyExpectation: "Publishes payments.created keyed by paymentId and sets published=true post-ACK.",
+        edgeCaseExpectation: "Broker timeout leaves published=false for automatic retry without data loss.",
         codeRef: {
           file: "payment-service/.../OutboxPublisher.java",
           method: "publishEvent(OutboxEvent event)",
@@ -627,7 +632,8 @@ export function buildCustomTransferSteps(
       realWorldExample:
         "Two tellers handling Alice→Bob and Bob→Alice agree on a strict rule: always lock the smaller vault number first—so neither teller blocks the other forever.",
       narrationKey: "ledger-lock",
-      avatarCue: "analyze",
+      happyExpectation: "Locks sender & receiver rows in ascending UUID order via FOR UPDATE.",
+      edgeCaseExpectation: "Concurrent A→B and B→A transfers never deadlock; second waiter sees committed balance.",
       codeRef: {
         file: "ledger-service/.../LedgerService.java",
         method: "executeTransfer(PaymentCreatedEvent event)",
@@ -682,8 +688,8 @@ export function buildCustomTransferSteps(
         realWorldExample:
           "Like an ATM checking your balance before dispensing cash: if you're short, it prints 'Insufficient funds' and leaves your ledger completely clean.",
         narrationKey: "ledger-reject",
-        avatarCue: "deflect",
-        dangerLabel: failureReason,
+        happyExpectation: "Valid accounts & sufficient balance proceed to atomic debit/credit.",
+        edgeCaseExpectation: "Low balance, inactive account, or currency mismatch emits ledger.failed with 0 DB mutations.",
         codeRef: {
           file: "ledger-service/.../LedgerService.java",
           method: "processTransfer(PaymentCreatedEvent event)",
@@ -721,8 +727,8 @@ export function buildCustomTransferSteps(
         realWorldExample:
           "Updating your order tracker from 'Processing' to 'Failed — Insufficient Balance' and locking that final status so old messages can't overwrite it.",
         narrationKey: "payment-failed",
-        avatarCue: "brace",
-        dangerLabel: failureReason,
+        happyExpectation: "On ledger.completed, Payment transitions PROCESSING → COMPLETED.",
+        edgeCaseExpectation: "On ledger.failed, Payment locks terminal FAILED status and ignores duplicate events.",
         codeRef: {
           file: "payment-service/.../PaymentService.java",
           method: "handleLedgerFailed(LedgerFailedEvent event)",
@@ -766,7 +772,8 @@ export function buildCustomTransferSteps(
         realWorldExample:
           "Sending one clear push notification ('Payment failed: Insufficient Balance') and marking it sent so duplicate courier deliveries never send 3 alerts.",
         narrationKey: "notify-failed",
-        avatarCue: "calm",
+        happyExpectation: "Saves one PAYMENT_FAILED notification in notification_db (status=SENT).",
+        edgeCaseExpectation: "Duplicate payments.failed deliveries are ignored via (paymentId, type) uniqueness.",
         codeRef: {
           file: "notification-service/.../NotificationService.java",
           method: "processFailed(PaymentFailedEvent event)",
@@ -831,7 +838,8 @@ export function buildCustomTransferSteps(
       realWorldExample:
         "Moving ₹2,000 from Alice's jar to Bob's jar while writing '-₹2,000' and '+₹2,000' on the permanent ledger page in one unbroken motion.",
       narrationKey: "ledger-double-entry",
-      avatarCue: "kamehameha",
+      happyExpectation: "Debits sender, credits receiver, inserts DEBIT+CREDIT, evicts cache, emits ledger.completed.",
+      edgeCaseExpectation: "Duplicate Kafka delivery hits ledger_processing_results and republishes without re-debiting.",
       codeRef: {
         file: "ledger-service/.../LedgerService.java",
         method: "executeTransfer & processTransfer",
@@ -871,7 +879,8 @@ export function buildCustomTransferSteps(
       realWorldExample:
         "Like a checkout counter marking your invoice 'PAID' only after the accounting vault sends back a stamped confirmation slip.",
       narrationKey: "payment-completed",
-      avatarCue: "calm",
+      happyExpectation: "Transitions Payment PROCESSING → COMPLETED and publishes payments.completed.",
+      edgeCaseExpectation: "Duplicate or out-of-order ledger events are safely ignored once terminal.",
       codeRef: {
         file: "payment-service/.../PaymentService.java",
         method: "handleLedgerCompleted(LedgerCompletedEvent event)",
@@ -915,7 +924,8 @@ export function buildCustomTransferSteps(
       realWorldExample:
         "Sending the 'Money Sent!' receipt and doing an end-of-day audit: starting cash + money in - money out equals what's in the drawer.",
       narrationKey: "notify-completed",
-      avatarCue: "kamehameha",
+      happyExpectation: "Saves PAYMENT_COMPLETED alert and reconciliation confirms HEALTHY (DEBIT == CREDIT).",
+      edgeCaseExpectation: "Any balance drift triggers RECONCILIATION_MISMATCH metric and error alert.",
       codeRef: {
         file: "ledger-service/.../LedgerReconciliationService.java",
         method: "reconcileAccount(UUID accountId)",
@@ -950,7 +960,8 @@ export function buildCustomTransferSteps(
       realWorldExample:
         "Tapping 'Submit' twice because Wi-Fi blinked: the server says 'Already got order #pay-9a4c, here is your existing receipt' instead of charging again.",
       narrationKey: "idempotent-replay",
-      avatarCue: "kamehameha",
+      happyExpectation: "Same idempotencyKey + identical payload returns existing Payment (200 OK).",
+      edgeCaseExpectation: "Zero new outbox events or double charges occur across network retries.",
       codeRef: {
         file: "payment-service/.../PaymentService.java",
         method: "resolveExistingPayment & sameOperation",
@@ -984,8 +995,8 @@ export function buildCustomTransferSteps(
       realWorldExample:
         "Trying to reuse yesterday's coffee receipt number to buy a ₹9,999 espresso machine—the register flags a mismatch and rejects it.",
       narrationKey: "idempotent-conflict",
-      avatarCue: "deflect",
-      dangerLabel: "409 KEY REUSED",
+      happyExpectation: "Unique new payments use a fresh idempotencyKey and succeed normally.",
+      edgeCaseExpectation: "Reusing an existing key with changed amount/parties throws 409 IDEMPOTENCY_KEY_REUSED.",
       codeRef: {
         file: "payment-service/.../PaymentService.java",
         method: "sameOperation(Payment existing, CreatePaymentRequest request)",
@@ -1146,8 +1157,8 @@ function buildConcurrentDoubleSpendSteps(): WorkflowStep[] {
       realWorldExample:
         "Two people swiping linked debit cards at the exact same second when only ₹1,000 is left in the joint account.",
       narrationKey: "race-arrive",
-      avatarCue: "brace",
-      dangerLabel: "DOUBLE-SPEND RACE",
+      happyExpectation: "Single payment within balance completes with 1 DEBIT + 1 CREDIT pair.",
+      edgeCaseExpectation: "Two concurrent ₹800 spends on ₹1,000 balance must serialize so only one succeeds.",
       codeRef: {
         file: "payment-service/.../PaymentCreationService.java",
         method: "createNewPayment",
@@ -1182,8 +1193,8 @@ function buildConcurrentDoubleSpendSteps(): WorkflowStep[] {
       realWorldExample:
         "One person holds the physical vault key at a time—the second cashier has to wait outside the vault door until the first finishes.",
       narrationKey: "race-lock",
-      avatarCue: "brace",
-      dangerLabel: "LOCK CONTENTION",
+      happyExpectation: "Thread 1 acquires row locks cleanly and proceeds to balance validation.",
+      edgeCaseExpectation: "Thread 2 blocks at PostgreSQL FOR UPDATE until Thread 1 commits or rolls back.",
       codeRef: {
         file: "ledger-service/.../LedgerService.java",
         method: "findAndLockAccount(UUID ownerId)",
@@ -1244,7 +1255,8 @@ function buildConcurrentDoubleSpendSteps(): WorkflowStep[] {
       realWorldExample:
         "Cashier #1 withdraws ₹800, updates the chalkboard from ₹1,000 to ₹200, and hands the vault key to Cashier #2.",
       narrationKey: "race-commit",
-      avatarCue: "kamehameha",
+      happyExpectation: "Payment A commits ₹1,000 → ₹200 and releases locks for waiting transactions.",
+      edgeCaseExpectation: "Even if Thread 1 crashed, DB rolls back atomically so Thread 2 sees clean ₹1,000.",
       codeRef: {
         file: "ledger-service/.../LedgerService.java",
         method: "executeTransfer",
@@ -1285,8 +1297,8 @@ function buildConcurrentDoubleSpendSteps(): WorkflowStep[] {
       realWorldExample:
         "Cashier #2 sees ₹200 on the chalkboard, refuses the second ₹800 withdrawal, and prevents the account from going to -₹600.",
       narrationKey: "race-reject",
-      avatarCue: "deflect",
-      dangerLabel: "PREVENTED -₹600",
+      happyExpectation: "Balances with enough funds succeed sequentially.",
+      edgeCaseExpectation: "Payment B sees ₹200 < ₹800 and fails with INSUFFICIENT_BALANCE (no negative balance).",
       codeRef: {
         file: "ledger-service/.../LedgerService.java",
         method: "validateBalances",
@@ -1340,8 +1352,8 @@ function buildRedisOutageSteps(): WorkflowStep[] {
       realWorldExample:
         "If the building's badge reader breaks, you lock the vault door (safety) but still let managers read printed reports (availability).",
       narrationKey: "redis-down-split",
-      avatarCue: "brace",
-      dangerLabel: "REDIS OFFLINE",
+      happyExpectation: "With Redis UP, Gateway rate-limits writes and Ledger caches read queries.",
+      edgeCaseExpectation: "With Redis DOWN, payment writes fail closed (503) while ledger reads fall back to DB.",
       codeRef: {
         file: "api-gateway/.../RedisRateLimitAvailabilityFilter.java",
         method: "filter",
@@ -1369,8 +1381,8 @@ function buildRedisOutageSteps(): WorkflowStep[] {
     realWorldExample:
       "No badge check = no money transfers allowed until the gatekeeper system is back up.",
     narrationKey: "redis-outage-503",
-    avatarCue: "deflect",
-    dangerLabel: "FAIL-CLOSED 503",
+    happyExpectation: "Healthy Redis allows rate-limited /api/payments/** calls through.",
+    edgeCaseExpectation: "Unreachable Redis triggers immediate 503 SERVICE_UNAVAILABLE without hitting PaymentService.",
     codeRef: {
       file: "api-gateway/.../RedisRateLimitAvailabilityFilter.java",
       method: "filter",
@@ -1399,7 +1411,8 @@ function buildRedisOutageSteps(): WorkflowStep[] {
     realWorldExample:
       "The quick-lookup whiteboard is missing, so the teller simply opens the main filing cabinet (PostgreSQL) and still answers your question.",
     narrationKey: "ledger-db-fallback",
-    avatarCue: "kamehameha",
+    happyExpectation: "Cache hits serve ledger entries directly from Redis.",
+    edgeCaseExpectation: "Redis failure is caught by LedgerCacheErrorHandler and reads transparently from PostgreSQL.",
     codeRef: {
       file: "ledger-service/.../LedgerCacheErrorHandler.java",
       method: "handleCacheGetError",
@@ -1496,8 +1509,8 @@ function buildStuckRecoverySteps(): WorkflowStep[] {
     realWorldExample:
       "The courier never returned with the confirmation slip, so the payment desk marks it 'Pending check' instead of wrongly telling you it failed.",
     narrationKey: "stuck-detected",
-    avatarCue: "brace",
-    dangerLabel: "STUCK > 300s",
+    happyExpectation: "Normally ledger.completed arrives via Kafka and finishes the payment in milliseconds.",
+    edgeCaseExpectation: "If event is lost past 300s timeout, StuckPaymentRecoveryJob picks it up for verification.",
     codeRef: {
       file: "payment-service/.../StuckPaymentRecoveryService.java",
       method: "recoverStuckPayments()",
@@ -1528,7 +1541,8 @@ function buildStuckRecoverySteps(): WorkflowStep[] {
       realWorldExample:
         "The manager calls the vault room directly: 'Hey, did transaction pay-stuck-001 actually go through?' Vault confirms: 'Yes, already settled!'",
       narrationKey: "stuck-query-ledger",
-      avatarCue: "analyze",
+      happyExpectation: "Ledger confirms PROCESSED with ledgerTransactionId so Payment recovers to COMPLETED.",
+      edgeCaseExpectation: "If NOT_FOUND, outbox re-queues; if max attempts exhaust with unknown state, stays PROCESSING.",
       codeRef: {
         file: "payment-service/.../StuckPaymentRecoveryService.java",
         method: "recoverOne(Payment payment, LocalDateTime now)",
@@ -1571,7 +1585,8 @@ function buildStuckRecoverySteps(): WorkflowStep[] {
       realWorldExample:
         "The manager updates your receipt to 'Completed' and sends your confirmation SMS—without taking another ₹2,000 out of your account.",
       narrationKey: "stuck-recovered",
-      avatarCue: "kamehameha",
+      happyExpectation: "Payment transitions to COMPLETED and emits payments.completed without re-debiting.",
+      edgeCaseExpectation: "Idempotency guarantees balances and DEBIT/CREDIT entries remain untouched during recovery.",
       codeRef: {
         file: "payment-service/.../StuckPaymentRecoveryService.java",
         method: "recoverCompleted",

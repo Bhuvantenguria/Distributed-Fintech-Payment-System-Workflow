@@ -123,11 +123,10 @@ describe("Fintech simulation engine invariants", () => {
         expect(step.stepNumber).toBe(idx + 1);
         expect(step.purpose.trim().length).toBeGreaterThan(10);
         expect(step.realWorldExample.trim().length).toBeGreaterThan(10);
+        expect(step.happyExpectation.trim().length).toBeGreaterThan(10);
+        expect(step.edgeCaseExpectation.trim().length).toBeGreaterThan(10);
         expect(NARRATION_CATALOG[step.narrationKey].en.length).toBeGreaterThan(10);
         expect(NARRATION_CATALOG[step.narrationKey].hi.length).toBeGreaterThan(10);
-        expect(["calm", "analyze", "brace", "deflect", "kamehameha"]).toContain(
-          step.avatarCue,
-        );
       });
     }
   });

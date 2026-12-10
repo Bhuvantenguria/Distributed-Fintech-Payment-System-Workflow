@@ -131,9 +131,9 @@ export interface WorkflowStep {
   whyItMatters: string;
   purpose: string;
   realWorldExample: string;
+  happyExpectation: string;
+  edgeCaseExpectation: string;
   narrationKey: NarrationKey;
-  avatarCue: "calm" | "analyze" | "brace" | "deflect" | "kamehameha";
-  dangerLabel?: string;
   codeRef: CodeReference;
   payload?: Record<string, unknown>;
   snapshot: SystemSnapshot;

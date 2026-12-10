@@ -12,7 +12,7 @@ A self-contained Vite + React simulator under [`web/`](web/) lets you step throu
 
 * **8 guided scenarios + Custom Chaos Builder**: Happy Path Saga, Insufficient Balance (zero mutation), Idempotency Replay vs `409` Conflict, Concurrent Double-Spend + Deterministic UUID Lock Ordering, Kafka Outage + Transactional Outbox Retry, Redis Outage (Fail-Closed Gateway vs DB Read Fallback), Stuck Payment Recovery, and Spoofed `X-USER-ID` Header Defense.
 * **Live inspection**: Animates the active microservice hop alongside the exact Java class/method snippets and real-time mutations across `accounts`, `payments`, `outbox_events`, `ledger_entries` (`DEBIT`/`CREDIT`), `ledger_processing_results`, `notifications`, and reconciliation invariants.
-* **AI Super Saiyan Buddy (`EN` / `हिंदी`)**: Floating full-body animated avatar that braces/deflects during edge-case failures, fires a 0.5s Kamehameha burst when dangers resolve, and synchronizes lip movements via Web Audio `AnalyserNode` to VoiceStudio-generated English & Hindi narration (`web/public/audio/`).
+* **Step Guide Pop-up (`EN` / `हिंदी`)**: Little animated Saiyan PNG icon opens a pop-up drawer summarizing the **Previous Step**, **Current Step**, **Next Step**, and **Happy Flow vs Edge Case** expectations with VoiceStudio audio narration, closing when you click outside.
 
 ### Run Locally
 ```bash

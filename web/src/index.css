@@ -56,43 +56,6 @@
   }
 }
 
-.animate-saiyan-aura {
-  animation: saiyan-aura 1.4s ease-in-out infinite;
-  transform-origin: center;
-}
-
 .animate-saiyan-float {
   animation: saiyan-float 2.6s ease-in-out infinite;
-}
-
-.animate-saiyan-talk {
-  animation: saiyan-talk 0.24s ease-in-out infinite;
-  transform-origin: center;
-}
-
-@keyframes saiyan-wave {
-  0%, 100% {
-    transform: rotate(0deg);
-  }
-  50% {
-    transform: rotate(-18deg);
-  }
-}
-
-@keyframes spotlight-pulse {
-  0%, 100% {
-    box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.75), 0 0 22px rgba(250, 204, 21, 0.35);
-  }
-  50% {
-    box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.9), 0 0 32px rgba(34, 211, 238, 0.55);
-  }
-}
-
-.animate-saiyan-wave {
-  animation: saiyan-wave 0.55s ease-in-out infinite;
-  transform-origin: 116px 96px;
-}
-
-.animate-spotlight-pulse {
-  animation: spotlight-pulse 1.8s ease-in-out infinite;
 }

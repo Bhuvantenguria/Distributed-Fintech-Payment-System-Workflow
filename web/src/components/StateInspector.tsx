@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { CheckCircle2, Lock, AlertTriangle } from "lucide-react";
-import { useCompanion } from "../companion/CompanionContext";
 import { SystemSnapshot } from "../simulation/types";
 
 interface StateInspectorProps {
@@ -17,7 +16,6 @@ type TabKey =
 
 export function StateInspector({ snapshot }: StateInspectorProps) {
   const [activeTab, setActiveTab] = useState<TabKey>("accounts");
-  const { emitAction } = useCompanion();
 
   const tabs: Array<{
     key: TabKey;
@@ -96,15 +94,7 @@ export function StateInspector({ snapshot }: StateInspectorProps) {
           <button
             key={tab.key}
             type="button"
-            data-companion-target={
-              tab.key === "ledger" ? "db-ledger-tab" : undefined
-            }
-            onClick={() => {
-              setActiveTab(tab.key);
-              if (tab.key === "ledger") {
-                emitAction("ledger-tab-opened");
-              }
-            }}
+            onClick={() => setActiveTab(tab.key)}
             className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
               activeTab === tab.key
                 ? "border-cyan-500/60 bg-cyan-500/15 text-cyan-200"

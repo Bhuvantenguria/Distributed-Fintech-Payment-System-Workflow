@@ -25,14 +25,7 @@ export type NarrationKey =
   | "ledger-db-fallback"
   | "stuck-detected"
   | "stuck-query-ledger"
-  | "stuck-recovered"
-  | "tour-welcome"
-  | "tour-pick-scenario"
-  | "tour-click-next"
-  | "tour-watch-pipeline"
-  | "tour-check-ledger"
-  | "tour-custom-builder"
-  | "tour-complete";
+  | "stuck-recovered";
 
 export interface BilingualNarration {
   en: string;
@@ -203,47 +196,5 @@ export const NARRATION_CATALOG: Record<NarrationKey, BilingualNarration> = {
     hi: "कामेहामेहा! रिकवरी ने बिना दोबारा पैसे काटे पेमेंट को कम्प्लीटेड किया और नोटिफिकेशन भी भेज दिया!",
     purposeHi: "अटके सागा को सुरक्षित तरीके से पूरा करना ताकि हिसाब और स्थिति दोनों मेल खाएं।",
     exampleHi: "मैनेजर रसीद को 'कम्प्लीट' करके एसएमएस भेजता है और खाते से दोबारा पैसे नहीं काटता।",
-  },
-  "tour-welcome": {
-    en: "Hey! I am your Saiyan Architect companion! Let me fly across the interface and guide you through how this payment system works.",
-    hi: "नमस्ते! मैं आपका सैयान आर्किटेक्ट गाइड हूँ! आइए मेरे साथ उड़कर देखें कि यह पेमेंट सिस्टम अंदर से कैसे काम करता है।",
-    purposeHi: "इंटरैक्टिव वॉकथ्रू शुरू करना।",
-    exampleHi: "एक गेम गाइड की तरह हर बटन और डेटाबेस को लाइव दिखाना।",
-  },
-  "tour-pick-scenario": {
-    en: "First, pick any scenario pill here—try Happy Path or Double-Spend to load a real distributed transaction trace!",
-    hi: "सबसे पहले यहाँ से कोई भी सिनेरियो चुनें—जैसे हैप्पी पाथ या डबल-स्पेंड, ताकि असली ट्रांज़ैक्शन ट्रेस लोड हो सके!",
-    purposeHi: "एक वास्तविक पेमेंट परिदृश्य चुनना।",
-    exampleHi: "जैसे किसी बैंक लेनदेन का टेस्ट केस चुनना।",
-  },
-  "tour-click-next": {
-    en: "Awesome! Now click Next or Auto-Play here to send the payment flying through the microservices pipeline.",
-    hi: "शानदार! अब पेमेंट को माइक्रोसर्विसेज़ पाइपलाइन में आगे बढ़ाने के लिए नेक्स्ट या ऑटो-प्ले पर क्लिक करें।",
-    purposeHi: "पेमेंट को एक-एक स्टेप आगे चलाना।",
-    exampleHi: "हर पड़ाव पर डेटा का सफर देखना।",
-  },
-  "tour-watch-pipeline": {
-    en: "Look right here! I am hovering over the active microservice—watch how the glowing highlight follows every HTTP and Kafka hop.",
-    hi: "यहाँ देखें! मैं अभी सक्रिय माइक्रोसर्विस के ऊपर हूँ—देखिए कैसे चमकती रोशनी हर काफ्का और HTTP कॉल का पीछा करती है।",
-    purposeHi: "सक्रिय सर्विस और नेटवर्क कॉल को लाइव ट्रैक करना।",
-    exampleHi: "जैसे नक्शे पर कूरियर की लाइव लोकेशन देखना।",
-  },
-  "tour-check-ledger": {
-    en: "Now click the Double-Entry Ledger tab below to verify that every debit matches an equal credit in PostgreSQL!",
-    hi: "अब नीचे डबल-एंट्री लेज़र टैब पर क्लिक करें और देखें कि हर डेबिट के बराबर क्रेडिट दर्ज हुआ है!",
-    purposeHi: "पोस्टग्रेस में डबल-एंट्री बहीखाता सत्यापित करना।",
-    exampleHi: "डेबिट और क्रेडिट का तराजू हमेशा बराबर देखना।",
-  },
-  "tour-custom-builder": {
-    en: "Want to break things safely? Click Custom Builder to simulate Redis outages, Kafka crashes, or spoofed security headers!",
-    hi: "सिस्टम की ताकत परखनी है? कस्टम बिल्डर खोलकर रेडिस आउटेज, काफ्का क्रैश या फेक हेडर अटैक टेस्ट करें!",
-    purposeHi: "खुद के कस्टम नियम और फेलियर टेस्ट करना।",
-    exampleHi: "खुद कमान संभालकर सिस्टम को अलग-अलग खतरों में परखना।",
-  },
-  "tour-complete": {
-    en: "Kamehameha! You have mastered the architecture! Keep stepping through any scenario and I will fly along to explain every step.",
-    hi: "कामेहामेहा! आपने पूरा आर्किटेक्चर समझ लिया है! अब कोई भी सिनेरियो चलाएं, मैं हर स्टेप पर आपके साथ उड़कर समझाऊंगा।",
-    purposeHi: "गाइडेड टूर पूरा करना और फ्री-एक्सप्लोर मोड शुरू करना।",
-    exampleHi: "अब आप खुद किसी भी स्टेप पर क्लिक करके पूरी जानकारी सुन सकते हैं।",
   },
 };
