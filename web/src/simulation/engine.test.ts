@@ -120,6 +120,8 @@ describe("Fintech simulation engine invariants", () => {
       expect(steps.length).toBeGreaterThanOrEqual(2);
       steps.forEach((step, idx) => {
         expect(step.stepNumber).toBe(idx + 1);
+        expect(step.purpose.trim().length).toBeGreaterThan(10);
+        expect(step.realWorldExample.trim().length).toBeGreaterThan(10);
       });
     }
   });

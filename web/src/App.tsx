@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { ArchitectureFlow } from "./components/ArchitectureFlow";
 import { CustomRunnerPanel } from "./components/CustomRunnerPanel";
+import { SaiyanBuddyDrawer } from "./components/SaiyanBuddyDrawer";
 import { StateInspector } from "./components/StateInspector";
 import { StepExplainer } from "./components/StepExplainer";
 import {
@@ -104,6 +105,13 @@ export function App() {
     setStepIndex(0);
   };
 
+  const startGuidedDemo = () => {
+    setScenarioId("happy-path");
+    setShowCustomBuilder(false);
+    setStepIndex(0);
+    setPlaying(true);
+  };
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
       <header className="border-b border-slate-800/80 bg-slate-950/90 backdrop-blur">
@@ -132,7 +140,7 @@ export function App() {
         </div>
       </header>
 
-      <main className="mx-auto flex max-w-7xl flex-col gap-5 px-4 py-5 sm:px-6">
+      <main className="mx-auto flex max-w-7xl flex-col gap-5 px-4 py-5 pb-28 sm:px-6">
         {/* Scenario Picker + Playback Controls */}
         <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -292,6 +300,13 @@ export function App() {
 
         <StateInspector snapshot={currentStep.snapshot} />
       </main>
+
+      <SaiyanBuddyDrawer
+        step={currentStep}
+        totalSteps={steps.length}
+        isPlaying={playing}
+        onStartGuidedDemo={startGuidedDemo}
+      />
     </div>
   );
 }

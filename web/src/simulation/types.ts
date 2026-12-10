@@ -127,6 +127,8 @@ export interface WorkflowStep {
   outcome: StepOutcome;
   summary: string;
   whyItMatters: string;
+  purpose: string;
+  realWorldExample: string;
   codeRef: CodeReference;
   payload?: Record<string, unknown>;
   snapshot: SystemSnapshot;

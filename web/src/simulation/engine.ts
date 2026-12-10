@@ -270,6 +270,10 @@ export function buildCustomTransferSteps(
     summary: `${sender.ownerName.split(" ")[0]} sends POST /api/payments/pay for ${amount} ${config.currency} to ${receiver.ownerName} with client-generated idempotencyKey="${idempotencyKey}".`,
     whyItMatters:
       "The client owns idempotencyKey generation: new payments get a fresh key, while network retries reuse the exact same key so PaymentService never double-charges.",
+    purpose:
+      "Start the payment safely by attaching both your login token (JWT) and a unique client-generated receipt number (idempotencyKey).",
+    realWorldExample:
+      "Ordering coffee on an app in a weak-signal elevator: your phone attaches an order ID so if you tap 'Pay' twice, the café only charges you once.",
     codeRef: {
       file: "payment-service/.../PaymentController.java",
       method: "createPayment(@RequestHeader(\"X-USER-ID\") String authenticatedUserId, @RequestBody CreatePaymentRequest request)",
@@ -305,6 +309,10 @@ export function buildCustomTransferSteps(
       : `JwtAuthenticationFilter stripped any untrusted identity headers, verified the JWT signature, and injected trusted X-USER-ID=${sender.ownerId.slice(0, 8)}... and X-USER-ROLES=USER.`,
     whyItMatters:
       "Downstream microservices trust X-USER-ID only because the gateway unconditionally strips client-supplied identity headers before re-attaching claims from the signed JWT.",
+    purpose:
+      "Authenticate the caller at the front door and strip any fake identity headers before any microservice sees the request.",
+    realWorldExample:
+      "A bank security guard rips off any handwritten 'I am Alice / Admin' sticker you taped to your jacket and checks your official passport (JWT) instead.",
     codeRef: {
       file: "api-gateway/.../JwtAuthenticationFilter.java",
       method: "stripClientIdentityHeaders(ServerWebExchange exchange)",
@@ -331,6 +339,10 @@ export function buildCustomTransferSteps(
         "Scenario demonstrates defense: if a caller sends someone else's senderId in the body while authenticated as another user, PaymentController rejects the mismatch before touching the DB.",
       whyItMatters:
         "Prevents IDOR / horizontal privilege escalation where user B initiates transfers out of user A's wallet.",
+      purpose:
+        "Verify that the authenticated JWT user actually owns the sender account requested in the JSON body.",
+      realWorldExample:
+        "Even after passing the front door with your own ID, the teller rejects you if the withdrawal slip has someone else's account name written on it.",
       codeRef: {
         file: "payment-service/.../PaymentController.java",
         method: "createPayment",
@@ -359,6 +371,10 @@ export function buildCustomTransferSteps(
           "RedisRateLimitAvailabilityFilter pinged Redis with a 2s timeout and failed. Protected /api/payments/** traffic fails closed with HTTP 503 instead of bypassing rate limiting.",
         whyItMatters:
           "Payment creation endpoints must never run unprotected when Redis rate limiting is unavailable. Auth & Ledger reads degrade differently.",
+        purpose:
+          "Protect payment write APIs from floods by failing closed (503) whenever the Redis rate-limiter cannot be reached.",
+        realWorldExample:
+          "If the bank's crowd-control turnstile loses power, we close the transfer counter temporarily rather than letting unlimited unmonitored traffic rush the vault.",
         codeRef: {
           file: "api-gateway/.../RedisRateLimitAvailabilityFilter.java",
           method: "filter(ServerWebExchange exchange, GatewayFilterChain chain)",
@@ -387,6 +403,10 @@ export function buildCustomTransferSteps(
       summary: `Redis responded to PING and the token-bucket limiter allowed the request (${state.infra.rateLimitTokens}/${state.infra.rateLimitCapacity} tokens remaining for ${sender.ownerName.split(" ")[0]}).`,
       whyItMatters:
         "Protects downstream payment & ledger databases from burst abuse per authenticated userId.",
+      purpose:
+        "Check that Redis is alive and deduct 1 token from the caller's per-user token bucket (5 requests/sec burst).",
+      realWorldExample:
+        "Like punching one slot on a 5-punch fast-pass card before entering the express lane—if you spam 20 requests at once, extras wait or get throttled.",
       codeRef: {
         file: "api-gateway/.../application.yaml",
         method: "RequestRateLimiter",
@@ -434,6 +454,10 @@ export function buildCustomTransferSteps(
       summary: `PaymentCreationService saved Payment (${paymentId}, CREATED → PROCESSING) and OutboxEvent (${outboxId}, published=false) inside one PostgreSQL transaction. Client receives 200 PROCESSING immediately.`,
       whyItMatters:
         "Avoids the dual-write problem: if DB commits, the outbox event is guaranteed to exist even if Kafka is unreachable or the JVM crashes immediately after.",
+      purpose:
+        "Record the payment and its outgoing Kafka event atomically in one database transaction so neither can succeed without the other.",
+      realWorldExample:
+        "Writing a check and dropping the delivery slip into a locked outbox on the same desk—even if the courier van breaks down, the slip is already recorded.",
       codeRef: {
         file: "payment-service/.../PaymentCreationService.java",
         method: "createNewPayment(CreatePaymentRequest request)",
@@ -465,6 +489,10 @@ export function buildCustomTransferSteps(
           "OutboxPublisher polled outbox_events and failed to reach Kafka. It incremented attemptCount=1, recorded lastError, and left published=false so the payment is never lost.",
         whyItMatters:
           "Kafka outages do not lose committed payments or fail in-flight HTTP requests; the outbox row waits safely in payment_db.",
+        purpose:
+          "Keep unpublishable events safely parked in PostgreSQL with attempt counters until the Kafka broker comes back.",
+        realWorldExample:
+          "The courier truck is out of service, so the clerk leaves the delivery slip in the outbox tray and notes 'Attempt #1 failed' instead of throwing away your order.",
         codeRef: {
           file: "payment-service/.../OutboxPublisher.java",
           method: "publishEvent(OutboxEvent event)",
@@ -498,6 +526,10 @@ export function buildCustomTransferSteps(
           "Kafka came back online. On the next 2s poll, OutboxPublisher published payments.created, waited for the broker ACK, and set published=true (attemptCount=2).",
         whyItMatters:
           "At-least-once delivery is guaranteed after recovery; downstream LedgerService handles duplicate deliveries idempotently.",
+        purpose:
+          "Flush pending outbox rows to Kafka once the broker recovers and mark them published only after broker ACK.",
+        realWorldExample:
+          "When the courier truck restarts, the clerk hands over the waiting slip, waits for a signed pickup receipt (ACK), and stamps it 'Sent'.",
         codeRef: {
           file: "payment-service/.../OutboxPublisher.java",
           method: "publishEvents()",
@@ -528,6 +560,10 @@ export function buildCustomTransferSteps(
           "OutboxPublisher picked up the unpublished row via FOR UPDATE SKIP LOCKED, sent payments.created keyed by paymentId, and marked published=true after Kafka ACK.",
         whyItMatters:
           "Keying by paymentId preserves per-payment ordering, and marking published=true post-ACK prevents silent message drops.",
+        purpose:
+          "Decouple synchronous HTTP payment acceptance from asynchronous money movement by streaming payments.created through Kafka.",
+        realWorldExample:
+          "Handing your signed transfer slip to the bank's internal courier belt so you get an instant 'Processing' receipt instead of waiting at the counter.",
         codeRef: {
           file: "payment-service/.../OutboxPublisher.java",
           method: "publishEvent(OutboxEvent event)",
@@ -564,6 +600,10 @@ export function buildCustomTransferSteps(
       summary: `LedgerService checked ledger_processing_results (not yet processed) and acquired PostgreSQL pessimistic row locks in UUID order: first ${lockFirst.ownerName.split(" ")[0]}, then ${lockSecond.ownerName.split(" ")[0]}.`,
       whyItMatters:
         "If Alice→Bob and Bob→Alice run concurrently, locking lower UUID first prevents circular lock wait (deadlocks) while serializing balance updates.",
+      purpose:
+        "Prevent concurrent transfers from corrupting balances or deadlocking by locking both accounts in a consistent UUID order.",
+      realWorldExample:
+        "Two tellers handling Alice→Bob and Bob→Alice agree on a strict rule: always lock the smaller vault number first—so neither teller blocks the other forever.",
       codeRef: {
         file: "ledger-service/.../LedgerService.java",
         method: "executeTransfer(PaymentCreatedEvent event)",
@@ -613,6 +653,10 @@ export function buildCustomTransferSteps(
         summary: `Validation failed (${failureReason}). LedgerService rolled back any balance mutation, recorded FAILED in ledger_processing_results, created 0 DEBIT/CREDIT rows, and emitted ledger.failed.`,
         whyItMatters:
           "Failed business validations must leave balances untouched and produce zero ledger entries, while persisting the failure reason so duplicate Kafka deliveries return the same failure.",
+        purpose:
+          "Reject invalid transfers (low balance, frozen account, or currency mismatch) cleanly with zero accounting side effects.",
+        realWorldExample:
+          "Like an ATM checking your balance before dispensing cash: if you're short, it prints 'Insufficient funds' and leaves your ledger completely clean.",
         codeRef: {
           file: "ledger-service/.../LedgerService.java",
           method: "processTransfer(PaymentCreatedEvent event)",
@@ -645,6 +689,10 @@ export function buildCustomTransferSteps(
         summary: `PaymentService consumed ledger.failed, validated PROCESSING → FAILED in PaymentStateMachine, stored failureReason=${failureReason}, and emitted payments.failed.`,
         whyItMatters:
           "Terminal-state protection ensures late or duplicate events cannot flip a FAILED payment back to PROCESSING or COMPLETED.",
+        purpose:
+          "Close the Payment Saga in FAILED state and broadcast payments.failed so downstream observers learn why it stopped.",
+        realWorldExample:
+          "Updating your order tracker from 'Processing' to 'Failed — Insufficient Balance' and locking that final status so old messages can't overwrite it.",
         codeRef: {
           file: "payment-service/.../PaymentService.java",
           method: "handleLedgerFailed(LedgerFailedEvent event)",
@@ -683,6 +731,10 @@ export function buildCustomTransferSteps(
         summary: `NotificationService consumed payments.failed, verified no duplicate (paymentId, PAYMENT_FAILED) exists, and saved a SENT mock notification.`,
         whyItMatters:
           "Unique DB constraint + existsByPaymentIdAndType prevents spamming users if Kafka redelivers payments.failed.",
+        purpose:
+          "Persist an idempotent user alert explaining why the transfer did not go through.",
+        realWorldExample:
+          "Sending one clear push notification ('Payment failed: Insufficient Balance') and marking it sent so duplicate courier deliveries never send 3 alerts.",
         codeRef: {
           file: "notification-service/.../NotificationService.java",
           method: "processFailed(PaymentFailedEvent event)",
@@ -742,6 +794,10 @@ export function buildCustomTransferSteps(
       summary: `Debited ${sender.ownerName.split(" ")[0]} (${sender.balance + amount} → ${sender.balance}), credited ${receiver.ownerName.split(" ")[0]} (${receiver.balance - amount} → ${receiver.balance}), inserted 1 DEBIT + 1 CREDIT entry, saved PROCESSED result, evicted Redis cache after commit, and emitted ledger.completed.`,
       whyItMatters:
         "Every balance change is backed by an immutable double-entry pair inside one PostgreSQL transaction, and Redis cache eviction runs via TransactionSynchronization only after commit.",
+      purpose:
+        "Move money atomically using double-entry bookkeeping (1 DEBIT + 1 CREDIT) and record the result so duplicate Kafka messages never double-debit.",
+      realWorldExample:
+        "Moving ₹2,000 from Alice's jar to Bob's jar while writing '-₹2,000' and '+₹2,000' on the permanent ledger page in one unbroken motion.",
       codeRef: {
         file: "ledger-service/.../LedgerService.java",
         method: "executeTransfer & processTransfer",
@@ -776,6 +832,10 @@ export function buildCustomTransferSteps(
         "PaymentService consumed ledger.completed, checked terminal-state safety, moved status from PROCESSING → COMPLETED, and published payments.completed.",
       whyItMatters:
         "PaymentService never mutates money itself; it updates payment status only upon authoritative Ledger confirmation.",
+      purpose:
+        "Transition the payment from PROCESSING to COMPLETED once Ledger confirms the funds moved, then publish payments.completed.",
+      realWorldExample:
+        "Like a checkout counter marking your invoice 'PAID' only after the accounting vault sends back a stamped confirmation slip.",
       codeRef: {
         file: "payment-service/.../PaymentService.java",
         method: "handleLedgerCompleted(LedgerCompletedEvent event)",
@@ -814,6 +874,10 @@ export function buildCustomTransferSteps(
         "NotificationService saved PAYMENT_COMPLETED (SENT) in notification_db. LedgerReconciliationService verifies openingBalance + credits - debits == actualBalance across every account (HEALTHY).",
       whyItMatters:
         "Completes the asynchronous Saga cleanly while reconciliation continuously proves accounting integrity.",
+      purpose:
+        "Save the final customer notification and prove with math that every account balance matches its opening balance plus credits minus debits.",
+      realWorldExample:
+        "Sending the 'Money Sent!' receipt and doing an end-of-day audit: starting cash + money in - money out equals what's in the drawer.",
       codeRef: {
         file: "ledger-service/.../LedgerReconciliationService.java",
         method: "reconcileAccount(UUID accountId)",
@@ -843,6 +907,10 @@ export function buildCustomTransferSteps(
       summary: `Client retried with idempotencyKey="${idempotencyKey}" and identical payload (${amount} ${config.currency}). PaymentService.sameOperation() matched all fields and returned existing paymentId=${paymentId} without creating a new Outbox event or debiting again.`,
       whyItMatters:
         "Clients safely retry timed-out HTTP requests without worrying about double charges.",
+      purpose:
+        "Return the already-created payment immediately when an identical retry arrives with the same idempotencyKey.",
+      realWorldExample:
+        "Tapping 'Submit' twice because Wi-Fi blinked: the server says 'Already got order #pay-9a4c, here is your existing receipt' instead of charging again.",
       codeRef: {
         file: "payment-service/.../PaymentService.java",
         method: "resolveExistingPayment & sameOperation",
@@ -871,6 +939,10 @@ export function buildCustomTransferSteps(
       summary: `A request reused idempotencyKey="${idempotencyKey}" with amount=${config.mismatchRetryAmount} instead of ${amount}. sameOperation() returned false and threw IdempotencyKeyReusedException (HTTP 409 Conflict).`,
       whyItMatters:
         "Prevents silent parameter tampering or accidental reuse of an old idempotency key for a different payment.",
+      purpose:
+        "Reject requests that reuse an old idempotencyKey with different sender, receiver, amount, or currency (HTTP 409 Conflict).",
+      realWorldExample:
+        "Trying to reuse yesterday's coffee receipt number to buy a ₹9,999 espresso machine—the register flags a mismatch and rejects it.",
       codeRef: {
         file: "payment-service/.../PaymentService.java",
         method: "sameOperation(Payment existing, CreatePaymentRequest request)",
@@ -1026,6 +1098,10 @@ function buildConcurrentDoubleSpendSteps(): WorkflowStep[] {
         "Alice has ₹1,000. Two separate idempotency keys (race-A and race-B) each initiate a ₹800 transfer to Bob at the exact same millisecond.",
       whyItMatters:
         "Without database-level pessimistic locking, both threads could read balance=1000 simultaneously and spend ₹1,600 total.",
+      purpose:
+        "Demonstrate a classic race condition where two valid ₹800 payments compete for the same ₹1,000 balance.",
+      realWorldExample:
+        "Two people swiping linked debit cards at the exact same second when only ₹1,000 is left in the joint account.",
       codeRef: {
         file: "payment-service/.../PaymentCreationService.java",
         method: "createNewPayment",
@@ -1055,6 +1131,10 @@ function buildConcurrentDoubleSpendSteps(): WorkflowStep[] {
         "Thread 1 (pay-race-A) acquires row locks on Alice then Bob via findByOwnerIdForUpdate. Thread 2 (pay-race-B) blocks at PostgreSQL waiting for the lock.",
       whyItMatters:
         "Redis is never trusted for concurrency correctness. PostgreSQL row locks serialize concurrent mutations on the same accounts.",
+      purpose:
+        "Force concurrent transfers on the same account to line up one-by-one inside PostgreSQL using SELECT ... FOR UPDATE.",
+      realWorldExample:
+        "One person holds the physical vault key at a time—the second cashier has to wait outside the vault door until the first finishes.",
       codeRef: {
         file: "ledger-service/.../LedgerService.java",
         method: "findAndLockAccount(UUID ownerId)",
@@ -1110,6 +1190,10 @@ function buildConcurrentDoubleSpendSteps(): WorkflowStep[] {
         "Payment A validates 1000 ≥ 800, debits Alice to ₹200, credits Bob to ₹5,800, writes DEBIT+CREDIT, and commits—releasing the row locks.",
       whyItMatters:
         "Once Thread 1 commits, Thread 2 reads the committed balance of ₹200 rather than stale ₹1,000.",
+      purpose:
+        "Commit the first ₹800 transfer atomically and update the visible balance to ₹200 before the second thread can read it.",
+      realWorldExample:
+        "Cashier #1 withdraws ₹800, updates the chalkboard from ₹1,000 to ₹200, and hands the vault key to Cashier #2.",
       codeRef: {
         file: "ledger-service/.../LedgerService.java",
         method: "executeTransfer",
@@ -1145,6 +1229,10 @@ function buildConcurrentDoubleSpendSteps(): WorkflowStep[] {
         "Thread 2 acquires the lock, reads Alice's newly committed balance (₹200 < ₹800), and rejects Payment B with INSUFFICIENT_BALANCE. Zero negative balance, zero double-spend!",
       whyItMatters:
         "Exactly one ₹800 transfer succeeded; reconciliation remains 100% HEALTHY.",
+      purpose:
+        "Guarantee zero negative balances and zero double-spending even under simultaneous traffic.",
+      realWorldExample:
+        "Cashier #2 sees ₹200 on the chalkboard, refuses the second ₹800 withdrawal, and prevents the account from going to -₹600.",
       codeRef: {
         file: "ledger-service/.../LedgerService.java",
         method: "validateBalances",
@@ -1193,6 +1281,10 @@ function buildRedisOutageSteps(): WorkflowStep[] {
         "Redis crashes or becomes network-partitioned. Both API Gateway rate limiting and Ledger read caching use Redis.",
       whyItMatters:
         "The system explicitly separates safety-critical rate limiting (fail closed) from read optimization caching (fall back to PostgreSQL).",
+      purpose:
+        "Show how the architecture applies different failure policies depending on whether Redis is protecting writes or caching reads.",
+      realWorldExample:
+        "If the building's badge reader breaks, you lock the vault door (safety) but still let managers read printed reports (availability).",
       codeRef: {
         file: "api-gateway/.../RedisRateLimitAvailabilityFilter.java",
         method: "filter",
@@ -1215,6 +1307,10 @@ function buildRedisOutageSteps(): WorkflowStep[] {
       "POST /api/payments/pay reaches RedisRateLimitAvailabilityFilter. Its 2s Redis PING times out, so Gateway returns HTTP 503 immediately without forwarding to PaymentService.",
     whyItMatters:
       "Prevents unlimited unthrottled payment creation during a Redis outage.",
+    purpose:
+      "Reject unprotected payment submissions with HTTP 503 whenever rate-limit enforcement is offline.",
+    realWorldExample:
+      "No badge check = no money transfers allowed until the gatekeeper system is back up.",
     codeRef: {
       file: "api-gateway/.../RedisRateLimitAvailabilityFilter.java",
       method: "filter",
@@ -1238,6 +1334,10 @@ function buildRedisOutageSteps(): WorkflowStep[] {
       "GET /api/ledger/my-entries is NOT blocked by Redis outage. LedgerCacheErrorHandler catches the Redis connection error and executes the @Cacheable query directly against PostgreSQL.",
     whyItMatters:
       "Users can still view balances and transaction history even when Redis cache is down.",
+    purpose:
+      "Keep read endpoints online during a Redis outage by transparently querying PostgreSQL instead.",
+    realWorldExample:
+      "The quick-lookup whiteboard is missing, so the teller simply opens the main filing cabinet (PostgreSQL) and still answers your question.",
     codeRef: {
       file: "ledger-service/.../LedgerCacheErrorHandler.java",
       method: "handleCacheGetError",
@@ -1329,6 +1429,10 @@ function buildStuckRecoverySteps(): WorkflowStep[] {
       "Ledger already debited Alice (₹10k → ₹8k) and credited Bob (₹5k → ₹7k), but ledger.completed was dropped before PaymentService updated its status. Payment remains PROCESSING past the 300s timeout.",
     whyItMatters:
       "Blindly marking timed-out payments FAILED would lie to the user when money actually moved!",
+    purpose:
+      "Detect payments stuck in PROCESSING past the timeout window without jumping to wrong conclusions.",
+    realWorldExample:
+      "The courier never returned with the confirmation slip, so the payment desk marks it 'Pending check' instead of wrongly telling you it failed.",
     codeRef: {
       file: "payment-service/.../StuckPaymentRecoveryService.java",
       method: "recoverStuckPayments()",
@@ -1354,6 +1458,10 @@ function buildStuckRecoverySteps(): WorkflowStep[] {
         "StuckPaymentRecoveryService increments recoveryAttemptCount=1 and calls LedgerRecoveryController (authenticated with LEDGER_RECOVERY_INTERNAL_KEY). Ledger returns state=PROCESSED with ledgerTransactionId=ltx-stuck-999.",
       whyItMatters:
         "Ledger is the source of truth for money movement. If Ledger returns NOT_FOUND, Payment re-queues outbox; if max attempts exhaust with unknown state, Payment stays PROCESSING rather than falsely failing.",
+      purpose:
+        "Ask Ledger Service directly via an authenticated internal recovery endpoint what actually happened to the money.",
+      realWorldExample:
+        "The manager calls the vault room directly: 'Hey, did transaction pay-stuck-001 actually go through?' Vault confirms: 'Yes, already settled!'",
       codeRef: {
         file: "payment-service/.../StuckPaymentRecoveryService.java",
         method: "recoverOne(Payment payment, LocalDateTime now)",
@@ -1391,6 +1499,10 @@ function buildStuckRecoverySteps(): WorkflowStep[] {
         "StuckPaymentRecoveryService invokes PaymentService.handleLedgerCompleted(), transitioning PROCESSING → COMPLETED, emitting payments.completed, and delivering the notification—with zero duplicate debits.",
       whyItMatters:
         "Closes the Saga gap safely while preserving double-entry accounting invariants.",
+      purpose:
+        "Finish the stuck Saga cleanly by syncing Payment status to COMPLETED and firing the missed notification without touching balances again.",
+      realWorldExample:
+        "The manager updates your receipt to 'Completed' and sends your confirmation SMS—without taking another ₹2,000 out of your account.",
       codeRef: {
         file: "payment-service/.../StuckPaymentRecoveryService.java",
         method: "recoverCompleted",

@@ -26,3 +26,46 @@
 .animate-pulse-flow {
   animation: pulse-flow 1.6s ease-in-out infinite;
 }
+
+@keyframes saiyan-aura {
+  0%, 100% {
+    transform: scale(1) translateY(0px);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scale(1.06) translateY(-2px);
+    opacity: 1;
+  }
+}
+
+@keyframes saiyan-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes saiyan-talk {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1.15);
+  }
+}
+
+.animate-saiyan-aura {
+  animation: saiyan-aura 1.4s ease-in-out infinite;
+  transform-origin: center;
+}
+
+.animate-saiyan-float {
+  animation: saiyan-float 2.6s ease-in-out infinite;
+}
+
+.animate-saiyan-talk {
+  animation: saiyan-talk 0.24s ease-in-out infinite;
+  transform-origin: center;
+}
