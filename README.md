@@ -1,5 +1,7 @@
 # Distributed Fintech Payment System
 
+**[▶ Launch Live Workflow Simulator](https://distributed-fintech-payment-system.vercel.app/)** — Interactive step-by-step visualization of Saga orchestration, Transactional Outbox, Double-Entry Ledgering, and Recovery.
+
 A distributed fintech payment system demonstrating Spring Boot microservices, Kafka-based Saga workflows, idempotent payments, transactional outbox, double-entry ledgering, Redis rate limiting/caching, recovery/reconciliation, security, and observability.
 
 This project is designed as a backend-focused portfolio system that demonstrates how financial workflows can be made safe across multiple services without relying on distributed database transactions.
@@ -7,6 +9,8 @@ This project is designed as a backend-focused portfolio system that demonstrates
 ---
 
 # Interactive Workflow Simulator (`web/`)
+
+**Live Demo:** https://distributed-fintech-payment-system.vercel.app/
 
 A self-contained Vite + React simulator under [`web/`](web/) lets you step through the system's core logic in a browser (no Docker or database required) and deploy directly to **Vercel**.
 
